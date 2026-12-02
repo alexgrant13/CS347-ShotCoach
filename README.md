@@ -86,11 +86,11 @@ Solo project goal: an **A**, meaning all Basic claims, 8 Intermediate claims, an
 
 | Status | Claim | How ShotCoach meets it |
 | --- | --- | --- |
-|  | I10 File uploads | Users upload their photos to create Shots |
+| **Done** | I10 File uploads | Users upload their photos to create Shots |
 |  | I20 Search | Idea search through Pexels, plus search/filter over the user's own shots and boards |
 |  | I30 User profiles | Editable profile with gear and skill level, used in the coaching prompt |
 |  | I40 Pagination | Search results, My Shots, and coaching history |
-|  | I50 Input validation | Upload type/size checks, required titles, no shoot dates in the past |
+| **Done** | I50 Input validation | Upload type/size checks, required titles, no shoot dates in the past |
 |  | I70 External API | Pexels API for reference photos |
 |  | I90 Mobile-responsive | Layout works at 375px so users can upload from their phones |
 |  | I180 Logging | Logs LLM/API calls, latency, and failures |
