@@ -12,8 +12,7 @@
   <div class="stat"><span class="stat-number">{{ num_references }}</span> References</div>
 </section> -->
 <section class="hero">
-  <input type="file" id="text-upload" accept=".jpg, .jpeg, .png" hidden />
-  <label for="text-upload" class="upload-text">upload your own photo...</label>
+  <a href="{% url 'shot-create' %}" class="upload-text">create your own shot...</a>
 </section>
 
 <section class="steps">
