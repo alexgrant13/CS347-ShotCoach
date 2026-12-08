@@ -6,18 +6,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}ShotCoach{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'catalog/css/styles.css' %}">
-</head>
-<body>
-  <header class="site-header">
-    <nav class="nav" aria-label="Main">
-      <a class="brand" href="{% url 'index' %}">ShotCoach</a>
-      <ul class="nav-links">
-        <li><a href="{% url 'index' %}">Home</a></li>
-        {% if user.is_authenticated %}<li><a href="{% url 'shot-create' %}">New Shot</a></li>{% endif %}
-        {% if user.is_staff %}<li><a href="{% url 'admin:index' %}">Admin</a></li>{% endif %}
-      </ul>
-    </nav>
-  </header>
+  </head>
+
+  <body>
+    <header class="site-header">
+      <nav class="nav" aria-label="Main">
+        <a class="brand" href="{% url 'index' %}">ShotCoach</a>
+        <ul class="nav-links">
+          <li><a href="{% url 'index' %}">Home</a></li>
+          {% if user.is_authenticated %}<li><a href="{% url 'shot-create' %}">New Shot</a></li>{% endif %}
+          {% if user.is_staff %}<li><a href="{% url 'admin:index' %}">Admin</a></li>{% endif %}
+        </ul>
+        {% if user.is_authenticated %}
+        <li>
+          <form method="post" action="{% url 'logout' %}" class="nav-logout">
+            {% csrf_token %}
+            <button type="submit">Log out</button>
+          </form>
+        </li>
+        {% else %}
+        <li><a href="{% url 'login' %}?next={{ request.path }}">Log in</a></li>
+        {% endif %}
+      </nav>
+    </header>
   <main class="content">
     {% block content %}{% endblock %}
   </main>

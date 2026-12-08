@@ -66,6 +66,30 @@ a {
   text-decoration: underline;
 }
 
+.nav-logout {
+  display: flex;
+  margin: 0;
+}
+
+.nav-logout button {
+  appearance: none;
+  -webkit-appearance: none;
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  line-height: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.nav-logout button:hover,
+.nav-logout button:focus {
+  text-decoration: underline;
+}
+
 .content {
   max-width: 1000px;
   margin: 0 auto;
