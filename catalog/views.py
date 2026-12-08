@@ -2,6 +2,7 @@ from django.shortcuts import render
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views import generic
+from django.urls import reverse_lazy
 
 from .forms import ShotForm
 from .models import Board, Reference, Shot
@@ -32,6 +33,36 @@ class ShotDetailView(LoginRequiredMixin, generic.DetailView):
     """Show one of the user's shots."""
 
     model = Shot
+
+    def get_queryset(self):
+        return Shot.objects.filter(owner=self.request.user)
+
+
+class ShotListView(LoginRequiredMixin, generic.ListView):
+    """The logged-in user's shots."""
+
+    model = Shot
+    paginate_by = 9
+
+    def get_queryset(self):
+        return Shot.objects.filter(owner=self.request.user)
+
+
+class ShotUpdateView(LoginRequiredMixin, generic.UpdateView):
+    """Edit one of the user's shots."""
+
+    model = Shot
+    form_class = ShotForm
+
+    def get_queryset(self):
+        return Shot.objects.filter(owner=self.request.user)
+
+
+class ShotDeleteView(LoginRequiredMixin, generic.DeleteView):
+    """Delete one of the user's shots after confirming."""
+
+    model = Shot
+    success_url = reverse_lazy("shot-list")
 
     def get_queryset(self):
         return Shot.objects.filter(owner=self.request.user)

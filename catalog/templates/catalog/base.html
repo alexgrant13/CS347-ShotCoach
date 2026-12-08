@@ -14,8 +14,10 @@
         <a class="brand" href="{% url 'index' %}">ShotCoach</a>
         <ul class="nav-links">
           <li><a href="{% url 'index' %}">Home</a></li>
-          {% if user.is_authenticated %}<li><a href="{% url 'shot-create' %}">New Shot</a></li>{% endif %}
-          {% if user.is_staff %}<li><a href="{% url 'admin:index' %}">Admin</a></li>{% endif %}
+          {% if user.is_authenticated %}
+          <li><a href="{% url 'shot-list' %}">My Shots</a></li>
+          <li><a href="{% url 'shot-create' %}">New Shot</a></li>
+          {% endif %}
         </ul>
         {% if user.is_authenticated %}
         <li>
@@ -27,6 +29,9 @@
         {% else %}
         <li><a href="{% url 'login' %}?next={{ request.path }}">Log in</a></li>
         {% endif %}
+        <ul class="nav-links">
+          {% if user.is_staff %}<li><a href="{% url 'admin:index' %}">Admin</a></li>{% endif %}
+        </ul>
       </nav>
     </header>
   <main class="content">

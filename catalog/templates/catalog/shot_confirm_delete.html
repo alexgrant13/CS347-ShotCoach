@@ -1,0 +1,13 @@
+{% extends "catalog/base.html" %}
+
+{% block title %}Delete {{ shot.title }} · ShotCoach{% endblock %}
+
+{% block content %}
+<h1>Delete “{{ shot.title }}”?</h1>
+<p>This will permanently remove the photo and its coaching notes.</p>
+<form method="post" class="form-actions">
+  {% csrf_token %}
+  <a href="{{ shot.get_absolute_url }}" class="button">Cancel</a>
+  <button type="submit" class="button button-primary">Delete</button>
+</form>
+{% endblock %}

@@ -8,6 +8,10 @@
   <div>
     <h1>{{ shot.title }}</h1>
     <p class="meta">Uploaded {{ shot.created_at|date:"M j, Y" }}</p>
+    <div class="form-actions">
+      <a href="{% url 'shot-update' shot.pk %}" class="button">Edit</a>
+      <a href="{% url 'shot-delete' shot.pk %}" class="button">Delete</a>
+    </div>
     {% if shot.idea_text %}<p>{{ shot.idea_text }}</p>{% endif %}
     <p class="meta">{{ shot.settings_summary }}</p>
   </div>

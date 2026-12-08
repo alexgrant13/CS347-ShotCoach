@@ -1,0 +1,38 @@
+{% extends "catalog/base.html" %}
+
+{% block title %}My Shots · ShotCoach{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>My Shots</h1>
+  <a href="{% url 'shot-create' %}" class="button button-primary">+ New Shot</a>
+</div>
+
+{% if shot_list %}
+  <ul class="shot-grid">
+    {% for shot in shot_list %}
+      <li class="shot-card">
+        <a href="{{ shot.get_absolute_url }}">
+          <img src="{{ shot.image.url }}" alt="{{ shot.title }}">
+          <span class="shot-card-title">{{ shot.title }}</span>
+        </a>
+        <span class="meta">{{ shot.created_at|date:"M j, Y" }}</span>
+      </li>
+    {% endfor %}
+  </ul>
+
+  {% if is_paginated %}
+    <nav class="pagination" aria-label="Pages">
+      {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}">‹ Previous</a>
+      {% endif %}
+      <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}">Next ›</a>
+      {% endif %}
+    </nav>
+  {% endif %}
+{% else %}
+  <p>You haven't uploaded any shots yet. <a href="{% url 'shot-create' %}">Upload your first one.</a></p>
+{% endif %}
+{% endblock %}

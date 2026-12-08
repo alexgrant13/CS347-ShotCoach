@@ -1,14 +1,14 @@
 {% extends "catalog/base.html" %}
 
-{% block title %}New Shot · ShotCoach{% endblock %}
+{% block title %}{% if object %}Edit Shot{% else %}New Shot{% endif %} · ShotCoach{% endblock %}
 
 {% block content %}
-<h1>New Shot</h1>
+<h1>{% if object %}Edit Shot{% else %}New Shot{% endif %}</h1>
 <form method="post" enctype="multipart/form-data" class="form">
   {% csrf_token %}
   {{ form.as_div }}
   <div class="form-actions">
-    <a href="{% url 'index' %}" class="button">Cancel</a>
+    <a href="{% if object %}{{ object.get_absolute_url }}{% else %}{% url 'shot-list' %}{% endif %}" class="button">Cancel</a>
     <button type="submit" class="button button-primary">Upload</button>
   </div>
 </form>

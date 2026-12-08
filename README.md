@@ -78,8 +78,8 @@ Solo project goal: an **A**, meaning all Basic claims, 8 Intermediate claims, an
 |  | B120 Styled forms | Labeled, styled upload, shot, board, and profile forms |
 |  | B121 Automated a11y | Pages pass WAVE checks (alt text, labels, contrast) |
 |  | B130–B160 CRUD | Full CRUD for Shots and Boards |
-| **In Progress** | B170 Login/logout | Django authentication |
-|  | B180 Enforced authentication | Shots, Boards, and Profile require login |
+| **Done** | B170 Login/logout | Django authentication |
+| **In Progress** | B180 Enforced authentication | Shots, Boards, and Profile require login |
 |  | B190 Security | `{% csrf_token %}` on all forms, CSRF middleware enabled |
 
 ### Intermediate (8)
