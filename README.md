@@ -64,20 +64,20 @@ Solo project goal: an **A**, meaning all Basic claims, 8 Intermediate claims, an
 
 | Status | Claim | How ShotCoach meets it |
 | --- | --- | --- |
-|  | B10 Front page | Landing page with idea search and how-it-works steps (`/`) |
-|  | B20 Navigation | Shared nav bar in the base template on every page |
+| **In Progress** | B10 Front page | Landing page with idea search and how-it-works steps (`/`) |
+| **Pending** | B20 Navigation | Shared nav bar in the base template on every page |
 | **Done** | B30 Django admin | All models registered in `/admin/` |
 | **Done** | B40 3 distinct models | Profile, Shot, Critique, Reference, ShotMatch, Board |
 | **Done** | B50 Database persistence | All data stored with the Django ORM |
 |  | B60 404 handling | Custom 404 page in the site's style |
 |  | B70 Relationships | ForeignKeys, OneToOne (Profile), ManyToMany (Boards, ShotMatch) |
-|  | B80 URL routing | Readable URLs such as `/shots/42/edit/` and `/boards/7/` |
+| **Pending** | B80 URL routing | Readable URLs such as `/shots/42/edit/` and `/boards/7/` |
 | **Done** | B90 Templates | All pages rendered with Django templates |
 | **Done** | B100 Template inheritance | `base.html` extended by every page |
-|  | B110 Consistent styling | One black-and-white stylesheet across all pages |
+|  | B110 Consistent styling | One stylesheet across all pages |
 |  | B120 Styled forms | Labeled, styled upload, shot, board, and profile forms |
 |  | B121 Automated a11y | Pages pass WAVE checks (alt text, labels, contrast) |
-|  | B130–B160 CRUD | Full CRUD for Shots and Boards |
+| **Pending** | B130–B160 CRUD | Full CRUD for Shots and Boards |
 | **Done** | B170 Login/logout | Django authentication |
 | **In Progress** | B180 Enforced authentication | Shots, Boards, and Profile require login |
 |  | B190 Security | `{% csrf_token %}` on all forms, CSRF middleware enabled |
