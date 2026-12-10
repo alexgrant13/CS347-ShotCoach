@@ -1,3 +1,320 @@
-from django.test import TestCase
+import io
+import json
+import shutil
+import tempfile
+from unittest import mock
+from urllib.error import HTTPError, URLError
 
-# Create your tests here.
+from django.contrib.auth.models import User
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from PIL import Image
+
+from . import pixabay
+from .models import Shot
+
+# Uploaded test photos go to a throwaway folder, never the real media/.
+TEMP_MEDIA = tempfile.mkdtemp()
+
+
+def make_image(fmt="JPEG", name="photo.jpg"):
+    """A tiny in-memory image file for upload tests."""
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 30), "teal").save(buffer, fmt)
+    return SimpleUploadedFile(name, buffer.getvalue())
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA)
+class ShotViewTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(TEMP_MEDIA, ignore_errors=True)
+
+    def setUp(self):
+        self.alice = User.objects.create_user("alice", password="test-pass-123")
+        self.bob = User.objects.create_user("bob", password="test-pass-123")
+        self.client.force_login(self.alice)
+
+    def make_shot(self, owner=None, title="Neon portrait"):
+        return Shot.objects.create(owner=owner or self.alice, title=title, image=make_image())
+
+    # B180: pages that need login redirect anonymous users
+    def test_anonymous_redirected_to_login(self):
+        self.client.logout()
+        for url in [reverse("shot-list"), reverse("shot-create")]:
+            response = self.client.get(url)
+            self.assertRedirects(response, f"{reverse('login')}?next={url}")
+
+    # B130: create
+    def test_create_jpeg(self):
+        response = self.client.post(reverse("shot-create"), {"title": "Sunset", "image": make_image()})
+        shot = Shot.objects.get()
+        self.assertRedirects(response, shot.get_absolute_url())
+        self.assertEqual(shot.owner, self.alice)
+        self.assertTrue(shot.image.name.startswith("shots/"))
+
+    def test_heic_converted_to_jpeg(self):
+        self.client.post(reverse("shot-create"), {"title": "iPhone", "image": make_image("HEIF", "IMG_1.HEIC")})
+        shot = Shot.objects.get()
+        self.assertTrue(shot.image.name.endswith(".jpg"))
+        with Image.open(shot.image.path) as saved:
+            self.assertEqual(saved.format, "JPEG")
+
+    # B140: read (list and detail)
+    def test_list_and_detail_show_own_shots(self):
+        shot = self.make_shot()
+        self.assertContains(self.client.get(reverse("shot-list")), "Neon portrait")
+        self.assertContains(self.client.get(shot.get_absolute_url()), "Neon portrait")
+
+    # B150: update without a new photo keeps the old one
+    def test_edit_keeps_existing_image(self):
+        shot = self.make_shot()
+        old_image = shot.image.name
+        response = self.client.post(reverse("shot-update", args=[shot.pk]), {"title": "Renamed"})
+        self.assertRedirects(response, shot.get_absolute_url())
+        shot.refresh_from_db()
+        self.assertEqual(shot.title, "Renamed")
+        self.assertEqual(shot.image.name, old_image)
+
+    # B160: delete
+    def test_delete(self):
+        shot = self.make_shot()
+        response = self.client.post(reverse("shot-delete", args=[shot.pk]))
+        self.assertRedirects(response, reverse("shot-list"))
+        self.assertFalse(Shot.objects.exists())
+
+    # Other users' shots are hidden (404), not just unlinked
+    def test_other_users_shots_return_404(self):
+        shot = self.make_shot(owner=self.bob)
+        for name in ["shot-detail", "shot-update", "shot-delete"]:
+            self.assertEqual(self.client.get(reverse(name, args=[shot.pk])).status_code, 404)
+        self.assertNotContains(self.client.get(reverse("shot-list")), "Neon portrait")
+
+    # I50: validation errors re-render the form and save nothing
+    def assert_rejected(self, data, message):
+        response = self.client.post(reverse("shot-create"), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, message)
+        self.assertFalse(Shot.objects.exists())
+
+    def test_missing_title_rejected(self):
+        self.assert_rejected({"title": "", "image": make_image()}, "This field is required")
+
+    def test_non_image_rejected(self):
+        self.assert_rejected(
+            {"title": "Notes", "image": SimpleUploadedFile("notes.txt", b"hello")}, "Upload a valid image"
+        )
+
+    def test_gif_rejected(self):
+        self.assert_rejected({"title": "Gif", "image": make_image("GIF", "anim.gif")}, "JPG, PNG, or HEIC")
+
+    def test_renamed_gif_rejected(self):
+        self.assert_rejected({"title": "Gif", "image": make_image("GIF", "sneaky.jpg")}, "JPG, PNG, or HEIC")
+
+    def test_png_accepted(self):
+        self.client.post(reverse("shot-create"), {"title": "Png", "image": make_image("PNG", "a.png")})
+        self.assertTrue(Shot.objects.exists())
+
+    def test_over_10mb_rejected(self):
+        big = SimpleUploadedFile("big.jpg", make_image().read() + b"\0" * (10 * 1024 * 1024))
+        self.assert_rejected({"title": "Big", "image": big}, "10 MB or smaller")
+
+
+class SiteTests(TestCase):
+    # B10 / B20: front page and nav for each kind of user
+    def test_nav_logged_out(self):
+        response = self.client.get(reverse("index"))
+        self.assertContains(response, "Log in")
+        self.assertNotContains(response, "My Shots")
+
+    def test_nav_logged_in(self):
+        self.client.force_login(User.objects.create_user("carol", password="test-pass-123"))
+        response = self.client.get(reverse("index"))
+        for text in ["My Shots", "New Shot", "Log out"]:
+            self.assertContains(response, text)
+        self.assertNotContains(response, "Admin")
+
+    def test_nav_staff_sees_admin(self):
+        self.client.force_login(User.objects.create_user("dana", password="test-pass-123", is_staff=True))
+        self.assertContains(self.client.get(reverse("index")), "Admin")
+
+    # B60: custom 404 page (Django only uses 404.html when DEBUG is False)
+    @override_settings(DEBUG=False)
+    def test_custom_404(self):
+        response = self.client.get("/no-such-page/")
+        self.assertEqual(response.status_code, 404)
+        self.assertContains(response, "Out of frame.", status_code=404)
+        self.assertContains(response, "ShotCoach", status_code=404)
+
+
+# ---------- Batch B: I20 shot filter, I40 pagination, I70 Pixabay search ----------
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA)
+class ShotFilterAndPaginationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("erin", password="test-pass-123")
+        self.client.force_login(self.user)
+
+    def add(self, title, idea=""):
+        return Shot.objects.create(owner=self.user, title=title, idea_text=idea, image=make_image())
+
+    # I20: filter My Shots by title or idea text
+    def test_filter_by_title_and_idea(self):
+        self.add("Neon portrait")
+        self.add("Beach", idea="golden hour at the coast")
+        self.add("Forest")
+        response = self.client.get(reverse("shot-list"), {"q": "neon"})
+        self.assertContains(response, "Neon portrait")
+        self.assertNotContains(response, "Forest")
+        response = self.client.get(reverse("shot-list"), {"q": "golden"})
+        self.assertContains(response, "Beach")
+        self.assertNotContains(response, "Neon portrait")
+
+    def test_filter_no_match_message(self):
+        self.add("Forest")
+        self.assertContains(self.client.get(reverse("shot-list"), {"q": "zzz"}), "No shots match")
+
+    # I40: 10+ shots show page controls, and the filter is kept across pages
+    def test_pagination_controls_keep_query(self):
+        for i in range(12):
+            self.add(f"Night {i}")
+        response = self.client.get(reverse("shot-list"), {"q": "night"})
+        self.assertTrue(response.context["is_paginated"])
+        self.assertContains(response, "Page 1 of 2")
+        self.assertContains(response, "?q=night&amp;page=2")
+
+
+def fake_pixabay_response(photos=1, total=40):
+    body = {
+        "total": total,
+        "totalHits": total,
+        "hits": [
+            {
+                "id": 100 + i,
+                "pageURL": f"https://pixabay.com/photos/neon-{100 + i}/",
+                "webformatURL": f"https://pixabay.com/get/{100 + i}_640.jpg",
+                "tags": "neon, portrait, night" if i == 0 else "",
+                "user": "AnaLens",
+                "user_id": 42,
+            }
+            for i in range(photos)
+        ],
+    }
+    response = mock.MagicMock()
+    response.__enter__.return_value = io.BytesIO(json.dumps(body).encode())
+    return response
+
+
+@override_settings(PIXABAY_API_KEY="test-key")
+class PixabayClientTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_search_parses_photos(self, urlopen):
+        urlopen.return_value = fake_pixabay_response(photos=2)
+        with self.assertLogs("catalog.pixabay", "INFO") as logs:
+            result = pixabay.search_photos("neon portrait")
+        url = urlopen.call_args.args[0].full_url
+        self.assertIn("q=neon+portrait", url)
+        self.assertIn("image_type=photo", url)
+        self.assertNotIn("test-key", " ".join(logs.output))  # key is never logged
+        first, second = result["photos"]
+        self.assertEqual(first["alt_text"], "Neon, portrait, night (photo by AnaLens)")
+        self.assertEqual(second["alt_text"], "Photo by AnaLens")  # fallback alt text
+        self.assertEqual(first["photographer_url"], "https://pixabay.com/users/AnaLens-42/")
+        self.assertEqual(result["num_pages"], 3)
+        self.assertTrue(result["has_next"])
+        self.assertFalse(result["has_previous"])
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_last_page_has_no_next(self, urlopen):
+        urlopen.return_value = fake_pixabay_response(total=40)
+        result = pixabay.search_photos("neon", page=3)
+        self.assertFalse(result["has_next"])
+        self.assertTrue(result["has_previous"])
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_results_are_cached(self, urlopen):
+        urlopen.return_value = fake_pixabay_response()
+        pixabay.search_photos("neon")
+        pixabay.search_photos("Neon")
+        self.assertEqual(urlopen.call_count, 1)
+
+    @mock.patch("catalog.pixabay.urlopen", side_effect=URLError("timed out"))
+    def test_network_error_raises_friendly_error(self, urlopen):
+        with self.assertLogs("catalog.pixabay", "ERROR"):
+            with self.assertRaisesMessage(pixabay.PhotoSearchError, "unavailable"):
+                pixabay.search_photos("neon")
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_rate_limit_error(self, urlopen):
+        urlopen.side_effect = HTTPError("url", 429, "Too Many Requests", {}, None)
+        with self.assertLogs("catalog.pixabay", "ERROR"):
+            with self.assertRaisesMessage(pixabay.PhotoSearchError, "Too many searches"):
+                pixabay.search_photos("neon")
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_page_out_of_range(self, urlopen):
+        urlopen.side_effect = HTTPError("url", 400, "Bad Request", {}, None)
+        with self.assertLogs("catalog.pixabay", "ERROR"):
+            with self.assertRaisesMessage(pixabay.PhotoSearchError, "no more results"):
+                pixabay.search_photos("neon", page=99)
+
+    @override_settings(PIXABAY_API_KEY="")
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_missing_key_does_not_call_api(self, urlopen):
+        with self.assertLogs("catalog.pixabay", "ERROR"):
+            with self.assertRaises(pixabay.PhotoSearchError):
+                pixabay.search_photos("neon")
+        urlopen.assert_not_called()
+
+
+@override_settings(PIXABAY_API_KEY="test-key")
+class SearchViewTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_home_has_search_box(self):
+        response = self.client.get(reverse("index"))
+        self.assertContains(response, 'action="/search/"')
+        self.assertContains(response, "Find references")
+
+    def test_search_page_without_query_does_not_call_api(self):
+        with mock.patch("catalog.views.search_photos") as search:
+            response = self.client.get(reverse("search"))
+        self.assertEqual(response.status_code, 200)
+        search.assert_not_called()
+
+    def test_blank_query_shows_error(self):
+        with mock.patch("catalog.views.search_photos") as search:
+            response = self.client.get(reverse("search"), {"q": "   "})
+        self.assertContains(response, "This field is required")
+        search.assert_not_called()
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_results_show_attribution_and_paging(self, urlopen):
+        urlopen.return_value = fake_pixabay_response(photos=1)
+        response = self.client.get(reverse("search"), {"q": "neon portrait", "page": "1"})
+        self.assertContains(response, "https://pixabay.com/get/100_640.jpg")
+        self.assertContains(response, "AnaLens")
+        self.assertContains(response, 'href="https://pixabay.com/photos/neon-100/"')
+        self.assertContains(response, ">Pixabay</a>")
+        self.assertContains(response, "Page 1 of 3")
+        self.assertContains(response, "?q=neon%20portrait&amp;page=2")
+        self.assertNotContains(response, "test-key")  # the API key never reaches the page
+
+    def test_bad_page_number_falls_back_to_page_1(self):
+        with mock.patch("catalog.views.search_photos", return_value=None) as search:
+            self.client.get(reverse("search"), {"q": "neon", "page": "abc"})
+        search.assert_called_once_with("neon", page=1)
+
+    def test_api_error_shown_politely(self):
+        error = pixabay.PhotoSearchError("Photo search is unavailable")
+        with mock.patch("catalog.views.search_photos", side_effect=error):
+            response = self.client.get(reverse("search"), {"q": "neon"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Photo search is unavailable")

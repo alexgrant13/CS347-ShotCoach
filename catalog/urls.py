@@ -12,6 +12,7 @@ from . import views
 
 urlpatterns = [
     path('', views.index, name='index'),
+    path('search/', views.search, name='search'),
     path('shots/', views.ShotListView.as_view(), name='shot-list'),
     path('shots/new/', views.ShotCreateView.as_view(), name='shot-create'),
     path('shots/<int:pk>/', views.ShotDetailView.as_view(), name='shot-detail'),

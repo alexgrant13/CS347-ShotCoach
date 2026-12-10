@@ -64,34 +64,34 @@ Solo project goal: an **A**, meaning all Basic claims, 8 Intermediate claims, an
 
 | Status | Claim | How ShotCoach meets it |
 | --- | --- | --- |
-| **In Progress** | B10 Front page | Landing page with idea search and how-it-works steps (`/`) |
-| **Pending** | B20 Navigation | Shared nav bar in the base template on every page |
+| **Done** | B10 Front page | Landing page with idea search and how-it-works steps (`/`) |
+| **Done** | B20 Navigation | Shared nav bar in the base template on every page |
 | **Done** | B30 Django admin | All models registered in `/admin/` |
 | **Done** | B40 3 distinct models | Profile, Shot, Critique, Reference, ShotMatch, Board |
 | **Done** | B50 Database persistence | All data stored with the Django ORM |
 |  | B60 404 handling | Custom 404 page in the site's style |
-|  | B70 Relationships | ForeignKeys, OneToOne (Profile), ManyToMany (Boards, ShotMatch) |
-| **Pending** | B80 URL routing | Readable URLs such as `/shots/42/edit/` and `/boards/7/` |
+| **Done** | B70 Relationships | ForeignKeys, OneToOne (Profile), ManyToMany (Boards, ShotMatch) |
+| **Done** | B80 URL routing | Readable URLs such as `/shots/42/edit/` and `/boards/7/` |
 | **Done** | B90 Templates | All pages rendered with Django templates |
 | **Done** | B100 Template inheritance | `base.html` extended by every page |
-|  | B110 Consistent styling | One stylesheet across all pages |
-|  | B120 Styled forms | Labeled, styled upload, shot, board, and profile forms |
+| **Done** | B110 Consistent styling | One stylesheet across all pages |
+| **Done** | B120 Styled forms | Labeled, styled upload, shot, board, and profile forms |
 |  | B121 Automated a11y | Pages pass WAVE checks (alt text, labels, contrast) |
-| **Pending** | B130–B160 CRUD | Full CRUD for Shots and Boards |
+| **Done** | B130–B160 CRUD | Full CRUD for Shots and Boards |
 | **Done** | B170 Login/logout | Django authentication |
-| **In Progress** | B180 Enforced authentication | Shots, Boards, and Profile require login |
-|  | B190 Security | `{% csrf_token %}` on all forms, CSRF middleware enabled |
+| **Done** | B180 Enforced authentication | Shots, Boards, and Profile require login |
+| **Done** | B190 Security | `{% csrf_token %}` on all forms, CSRF middleware enabled |
 
 ### Intermediate (8)
 
 | Status | Claim | How ShotCoach meets it |
 | --- | --- | --- |
 | **Done** | I10 File uploads | Users upload their photos to create Shots |
-|  | I20 Search | Idea search through Pexels, plus search/filter over the user's own shots and boards |
+| **Done** | I20 Search | Idea search through Pexels, plus search/filter over the user's own shots and boards |
 |  | I30 User profiles | Editable profile with gear and skill level, used in the coaching prompt |
-|  | I40 Pagination | Search results, My Shots, and coaching history |
+| **Done** | I40 Pagination | Search results, My Shots, and coaching history |
 | **Done** | I50 Input validation | Upload type/size checks, required titles, no shoot dates in the past |
-|  | I70 External API | Pexels API for reference photos |
+| **Done** | I70 External API | Pexels API for reference photos |
 |  | I90 Mobile-responsive | Layout works at 375px so users can upload from their phones |
 |  | I180 Logging | Logs LLM/API calls, latency, and failures |
 

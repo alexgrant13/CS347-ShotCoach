@@ -40,7 +40,16 @@ from django.conf import settings
 from django.conf.urls.static import static
 
 urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
-urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+
+# Serve uploaded photos (media/). static() only works when DEBUG=True, so in
+# production we use Django's serve view directly. Fine at class scale; a big
+# site would let the web server (Caddy) or cloud storage serve these instead.
+from django.urls import re_path
+from django.views.static import serve
+
+urlpatterns += [
+    re_path(r"^media/(?P<path>.*)$", serve, {"document_root": settings.MEDIA_ROOT}),
+]
 
 # Add Django site authentication urls (for login, logout, password management)
 urlpatterns += [
