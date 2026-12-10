@@ -1,0 +1,45 @@
+{% extends "catalog/base.html" %}
+
+{% block title %}{% if query %}{{ query }} · {% endif %}Find references · ShotCoach{% endblock %}
+
+{% block content %}
+<h1>Find references</h1>
+{% include "catalog/search_form.html" %}
+
+{% if error %}
+  <p class="error" role="alert">{{ error }}</p>
+{% elif results %}
+  <p class="meta">{{ results.total_results }} professional photo{{ results.total_results|pluralize }} for “{{ query }}”</p>
+
+  {% if results.photos %}
+    <ul class="shot-grid">
+      {% for photo in results.photos %}
+        <li class="shot-card">
+          <a href="{{ photo.page_url }}" target="_blank" rel="noopener">
+            <img src="{{ photo.image_url }}" alt="{{ photo.alt_text }}" loading="lazy">
+          </a>
+          <span class="meta">
+            Photo by
+            {% if photo.photographer_url %}<a href="{{ photo.photographer_url }}" target="_blank" rel="noopener">{{ photo.photographer }}</a>{% else %}{{ photo.photographer }}{% endif %}
+            on <a href="{{ photo.page_url }}" target="_blank" rel="noopener">Pixabay</a>
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+
+    {% if results.has_previous or results.has_next %}
+      <nav class="pagination" aria-label="Pages">
+        {% if results.has_previous %}
+          <a href="?q={{ query|urlencode }}&amp;page={{ results.page|add:-1 }}">‹ Previous</a>
+        {% endif %}
+        <span>Page {{ results.page }} of {{ results.num_pages }}</span>
+        {% if results.has_next %}
+          <a href="?q={{ query|urlencode }}&amp;page={{ results.page|add:1 }}">Next ›</a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p>No photos matched. Try fewer or broader words, like “night portrait”.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

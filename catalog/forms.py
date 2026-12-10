@@ -64,3 +64,15 @@ class ShotForm(forms.ModelForm):
         if Path(image.name).suffix.lower() in (".heic", ".heif"):
             image = convert_heic_to_jpeg(image)
         return image
+
+
+class SearchForm(forms.Form):
+    """Idea search box. Used on the home page and the /search/ page."""
+
+    q = forms.CharField(
+        label="Describe a shot idea",
+        max_length=100,
+        widget=forms.TextInput(
+            attrs={"type": "search", "placeholder": "Moody portrait at night, neon lights"}
+        ),
+    )

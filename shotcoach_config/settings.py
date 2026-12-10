@@ -18,6 +18,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 import environ
 
 env = environ.Env()
+# Load local secrets (e.g. PIXABAY_API_KEY) from a .env file next to manage.py, if one exists.
+# .env is gitignored; on the server, Docker Compose provides these variables instead.
+environ.Env.read_env(BASE_DIR / ".env")
 
 
 # Quick-start development settings - unsuitable for production
@@ -149,8 +152,8 @@ LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "/"
 
 
-# Pexels API (reference photos). Set PEXELS_API_KEY in .env; never commit it.
-PEXELS_API_KEY = env("PEXELS_API_KEY", default="")
+# Pixabay API (reference photos). Set PIXABAY_API_KEY in .env; never commit it.
+PIXABAY_API_KEY = env("PIXABAY_API_KEY", default="")
 
 
 # Logging: send warnings/errors (and ShotCoach's own info messages) to the

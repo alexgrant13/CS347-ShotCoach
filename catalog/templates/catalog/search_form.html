@@ -1,0 +1,8 @@
+<form method="get" action="{% url 'search' %}" class="search-form" role="search">
+  <label for="{{ form.q.id_for_label }}">{{ form.q.label }}</label>
+  <div class="search-row">
+    {{ form.q }}
+    <button type="submit" class="button button-primary">Find references</button>
+  </div>
+  {{ form.q.errors }}
+</form>

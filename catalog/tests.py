@@ -1,13 +1,18 @@
 import io
+import json
 import shutil
 import tempfile
+from unittest import mock
+from urllib.error import HTTPError, URLError
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
+from . import pixabay
 from .models import Shot
 
 # Uploaded test photos go to a throwaway folder, never the real media/.
@@ -143,3 +148,173 @@ class SiteTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertContains(response, "Out of frame.", status_code=404)
         self.assertContains(response, "ShotCoach", status_code=404)
+
+
+# ---------- Batch B: I20 shot filter, I40 pagination, I70 Pixabay search ----------
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA)
+class ShotFilterAndPaginationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("erin", password="test-pass-123")
+        self.client.force_login(self.user)
+
+    def add(self, title, idea=""):
+        return Shot.objects.create(owner=self.user, title=title, idea_text=idea, image=make_image())
+
+    # I20: filter My Shots by title or idea text
+    def test_filter_by_title_and_idea(self):
+        self.add("Neon portrait")
+        self.add("Beach", idea="golden hour at the coast")
+        self.add("Forest")
+        response = self.client.get(reverse("shot-list"), {"q": "neon"})
+        self.assertContains(response, "Neon portrait")
+        self.assertNotContains(response, "Forest")
+        response = self.client.get(reverse("shot-list"), {"q": "golden"})
+        self.assertContains(response, "Beach")
+        self.assertNotContains(response, "Neon portrait")
+
+    def test_filter_no_match_message(self):
+        self.add("Forest")
+        self.assertContains(self.client.get(reverse("shot-list"), {"q": "zzz"}), "No shots match")
+
+    # I40: 10+ shots show page controls, and the filter is kept across pages
+    def test_pagination_controls_keep_query(self):
+        for i in range(12):
+            self.add(f"Night {i}")
+        response = self.client.get(reverse("shot-list"), {"q": "night"})
+        self.assertTrue(response.context["is_paginated"])
+        self.assertContains(response, "Page 1 of 2")
+        self.assertContains(response, "?q=night&amp;page=2")
+
+
+def fake_pixabay_response(photos=1, total=40):
+    body = {
+        "total": total,
+        "totalHits": total,
+        "hits": [
+            {
+                "id": 100 + i,
+                "pageURL": f"https://pixabay.com/photos/neon-{100 + i}/",
+                "webformatURL": f"https://pixabay.com/get/{100 + i}_640.jpg",
+                "tags": "neon, portrait, night" if i == 0 else "",
+                "user": "AnaLens",
+                "user_id": 42,
+            }
+            for i in range(photos)
+        ],
+    }
+    response = mock.MagicMock()
+    response.__enter__.return_value = io.BytesIO(json.dumps(body).encode())
+    return response
+
+
+@override_settings(PIXABAY_API_KEY="test-key")
+class PixabayClientTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_search_parses_photos(self, urlopen):
+        urlopen.return_value = fake_pixabay_response(photos=2)
+        with self.assertLogs("catalog.pixabay", "INFO") as logs:
+            result = pixabay.search_photos("neon portrait")
+        url = urlopen.call_args.args[0].full_url
+        self.assertIn("q=neon+portrait", url)
+        self.assertIn("image_type=photo", url)
+        self.assertNotIn("test-key", " ".join(logs.output))  # key is never logged
+        first, second = result["photos"]
+        self.assertEqual(first["alt_text"], "Neon, portrait, night (photo by AnaLens)")
+        self.assertEqual(second["alt_text"], "Photo by AnaLens")  # fallback alt text
+        self.assertEqual(first["photographer_url"], "https://pixabay.com/users/AnaLens-42/")
+        self.assertEqual(result["num_pages"], 3)
+        self.assertTrue(result["has_next"])
+        self.assertFalse(result["has_previous"])
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_last_page_has_no_next(self, urlopen):
+        urlopen.return_value = fake_pixabay_response(total=40)
+        result = pixabay.search_photos("neon", page=3)
+        self.assertFalse(result["has_next"])
+        self.assertTrue(result["has_previous"])
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_results_are_cached(self, urlopen):
+        urlopen.return_value = fake_pixabay_response()
+        pixabay.search_photos("neon")
+        pixabay.search_photos("Neon")
+        self.assertEqual(urlopen.call_count, 1)
+
+    @mock.patch("catalog.pixabay.urlopen", side_effect=URLError("timed out"))
+    def test_network_error_raises_friendly_error(self, urlopen):
+        with self.assertLogs("catalog.pixabay", "ERROR"):
+            with self.assertRaisesMessage(pixabay.PhotoSearchError, "unavailable"):
+                pixabay.search_photos("neon")
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_rate_limit_error(self, urlopen):
+        urlopen.side_effect = HTTPError("url", 429, "Too Many Requests", {}, None)
+        with self.assertLogs("catalog.pixabay", "ERROR"):
+            with self.assertRaisesMessage(pixabay.PhotoSearchError, "Too many searches"):
+                pixabay.search_photos("neon")
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_page_out_of_range(self, urlopen):
+        urlopen.side_effect = HTTPError("url", 400, "Bad Request", {}, None)
+        with self.assertLogs("catalog.pixabay", "ERROR"):
+            with self.assertRaisesMessage(pixabay.PhotoSearchError, "no more results"):
+                pixabay.search_photos("neon", page=99)
+
+    @override_settings(PIXABAY_API_KEY="")
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_missing_key_does_not_call_api(self, urlopen):
+        with self.assertLogs("catalog.pixabay", "ERROR"):
+            with self.assertRaises(pixabay.PhotoSearchError):
+                pixabay.search_photos("neon")
+        urlopen.assert_not_called()
+
+
+@override_settings(PIXABAY_API_KEY="test-key")
+class SearchViewTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_home_has_search_box(self):
+        response = self.client.get(reverse("index"))
+        self.assertContains(response, 'action="/search/"')
+        self.assertContains(response, "Find references")
+
+    def test_search_page_without_query_does_not_call_api(self):
+        with mock.patch("catalog.views.search_photos") as search:
+            response = self.client.get(reverse("search"))
+        self.assertEqual(response.status_code, 200)
+        search.assert_not_called()
+
+    def test_blank_query_shows_error(self):
+        with mock.patch("catalog.views.search_photos") as search:
+            response = self.client.get(reverse("search"), {"q": "   "})
+        self.assertContains(response, "This field is required")
+        search.assert_not_called()
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_results_show_attribution_and_paging(self, urlopen):
+        urlopen.return_value = fake_pixabay_response(photos=1)
+        response = self.client.get(reverse("search"), {"q": "neon portrait", "page": "1"})
+        self.assertContains(response, "https://pixabay.com/get/100_640.jpg")
+        self.assertContains(response, "AnaLens")
+        self.assertContains(response, 'href="https://pixabay.com/photos/neon-100/"')
+        self.assertContains(response, ">Pixabay</a>")
+        self.assertContains(response, "Page 1 of 3")
+        self.assertContains(response, "?q=neon%20portrait&amp;page=2")
+        self.assertNotContains(response, "test-key")  # the API key never reaches the page
+
+    def test_bad_page_number_falls_back_to_page_1(self):
+        with mock.patch("catalog.views.search_photos", return_value=None) as search:
+            self.client.get(reverse("search"), {"q": "neon", "page": "abc"})
+        search.assert_called_once_with("neon", page=1)
+
+    def test_api_error_shown_politely(self):
+        error = pixabay.PhotoSearchError("Photo search is unavailable")
+        with mock.patch("catalog.views.search_photos", side_effect=error):
+            response = self.client.get(reverse("search"), {"q": "neon"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Photo search is unavailable")

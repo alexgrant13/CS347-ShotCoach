@@ -249,6 +249,34 @@ a {
 }
 .shot-card-title { display: block; font-weight: 600; margin-top: 0.5rem; }
 
+/* Search boxes (home, /search/, My Shots) */
+.search-form {
+  max-width: 560px;
+  margin: 1.5rem auto 2rem;
+  text-align: left;
+}
+
+.search-form label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.search-row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.search-row input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--black);
+  border-radius: 999px;
+  font: inherit;
+}
+
 .pagination {
   display: flex;
   justify-content: center;
