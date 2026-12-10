@@ -2,10 +2,15 @@ import io
 from pathlib import Path
 
 from django import forms
-from django.core.files.uploadedfile import InMemoryUploadedFile
+from django.core.files.uploadedfile import InMemoryUploadedFile, UploadedFile
 from PIL import Image, ImageOps
 
 from .models import Shot
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".heif"}
+# Pillow format names. iPhone JPEGs are sometimes detected as "MPO" (multi-picture JPEG).
+ALLOWED_FORMATS = {"JPEG", "MPO", "PNG", "HEIF"}
 
 
 def convert_heic_to_jpeg(upload):
@@ -41,6 +46,21 @@ class ShotForm(forms.ModelForm):
 
     def clean_image(self):
         image = self.cleaned_data["image"]
+        if not isinstance(image, UploadedFile):
+            return image  # editing without a new photo: keep the existing one
+
+        if image.size > MAX_UPLOAD_BYTES:
+            raise forms.ValidationError("Photos must be 10 MB or smaller.")
+
+        # Check both the extension and what Pillow actually detected in the file,
+        # so a renamed GIF/WebP/etc. is rejected too.
+        detected = getattr(getattr(image, "image", None), "format", None)
+        if (
+            Path(image.name).suffix.lower() not in ALLOWED_EXTENSIONS
+            or detected not in ALLOWED_FORMATS
+        ):
+            raise forms.ValidationError("Please upload a JPG, PNG, or HEIC photo.")
+
         if Path(image.name).suffix.lower() in (".heic", ".heif"):
             image = convert_heic_to_jpeg(image)
         return image

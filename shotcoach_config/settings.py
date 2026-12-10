@@ -24,10 +24,15 @@ env = environ.Env()
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-z%54u#*k+8w-09y)(@n%e2-t1^qz$phtb00beu_^p^(@bim=kf'
+# Production sets SECRET_KEY in .env; the insecure default is for local development only.
+SECRET_KEY = env(
+    "SECRET_KEY",
+    default='django-insecure-z%54u#*k+8w-09y)(@n%e2-t1^qz$phtb00beu_^p^(@bim=kf',
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Production sets DEBUG=False in .env; local development defaults to True.
+DEBUG = env.bool("DEBUG", default=True)
 
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
@@ -142,3 +147,25 @@ LOGIN_REDIRECT_URL = "/"
 
 # Redirect to home URL after logout
 LOGOUT_REDIRECT_URL = "/"
+
+
+# Pexels API (reference photos). Set PEXELS_API_KEY in .env; never commit it.
+PEXELS_API_KEY = env("PEXELS_API_KEY", default="")
+
+
+# Logging: send warnings/errors (and ShotCoach's own info messages) to the
+# console, so they appear in the terminal locally and in `docker compose logs`.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "simple": {"format": "{asctime} {levelname} {name}: {message}", "style": "{"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "simple"},
+    },
+    "root": {"handlers": ["console"], "level": "WARNING"},
+    "loggers": {
+        "catalog": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    },
+}

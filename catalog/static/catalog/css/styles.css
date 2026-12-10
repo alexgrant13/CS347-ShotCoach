@@ -261,9 +261,17 @@ a {
   opacity: 0.8;
 }
 
-.error {
+.error,
+.errorlist {
   color: #b00020;
   font-weight: 600;
+}
+
+/* Django renders field errors as <ul class="errorlist"> */
+.errorlist {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding: 0;
 }
 
 @media (max-width: 640px) {
