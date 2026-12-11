@@ -390,6 +390,42 @@ a {
   padding-top: 1.5rem;
 }
 
+/* Pixabay photos: big, square corners, no text over or under them.
+   CSS columns give a masonry layout so each photo keeps its own shape. */
+.reference-grid {
+  display: block;
+  columns: 340px;
+  column-gap: 1.5rem;
+}
+
+.reference-grid .shot-card {
+  break-inside: avoid;
+  margin-bottom: 1.5rem;
+}
+
+.reference-grid .shot-card img {
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+.reference-grid a:hover img,
+.reference-grid a:focus-visible img {
+  opacity: 0.85;
+}
+
+.remove-form {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.reference-image {
+  width: 100%;
+  display: block;
+}
+
 .tag-match {
   font-weight: 600;
   color: var(--accent-dark);

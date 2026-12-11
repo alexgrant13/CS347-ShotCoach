@@ -2,17 +2,18 @@ import json
 import logging
 
 from django.contrib import messages
-from django.db.models import Q
+from django.db.models import Max, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views import generic
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 
-from .forms import ProfileForm, SearchForm, ShotForm
-from .models import Board, Critique, Profile, Reference, Shot
+from .forms import AddReferenceForm, ProfileForm, SearchForm, ShotForm
+from .models import Board, Critique, Profile, Reference, Shot, ShotMatch
 from .coach import CoachError, analyze_shot
-from .pixabay import PhotoSearchError, find_references, search_photos
+from .pixabay import PhotoSearchError, find_references, get_photo, matching_tags, search_photos
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,7 @@ class ShotDetailView(LoginRequiredMixin, generic.DetailView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context["saved"] = saved_references(self.object)
         latest = self.object.critiques.first()  # newest first (Critique.Meta.ordering)
         if latest:
             analysis = latest.parsed()
@@ -109,6 +111,112 @@ class AnalyzeShotView(LoginRequiredMixin, generic.View):
             logger.info("Analysis saved for shot %s (%s)", shot.pk, request.user.username)
             messages.success(request, "Your references are ready.")
         return redirect(shot.get_absolute_url() + "#references")
+
+
+def saved_references(shot):
+    """The shot's saved references, each with a fresh Pixabay photo (None if unavailable).
+
+    Pixabay doesn't allow storing its image links, so each saved photo is looked up by
+    ID (cached 24 hours).
+    """
+    saved = []
+    for match in shot.matches.select_related("reference"):
+        try:
+            photo = get_photo(match.reference.pixabay_id)
+        except PhotoSearchError:
+            photo = None
+        saved.append({"match": match, "reference": match.reference, "photo": photo})
+    return saved
+
+
+class ReferenceDetailView(generic.TemplateView):
+    """One Pixabay photo, large, with a form to save it to one of your shots.
+
+    Opened from a shot's references with ?shot=<pk>, that shot is preselected and the
+    page shows which of its AI tags the photo matches.
+    """
+
+    template_name = "catalog/reference_detail.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        try:
+            photo = get_photo(self.kwargs["pixabay_id"])
+        except PhotoSearchError as error:
+            context["error"] = str(error)
+            return context
+        if photo is None:
+            raise Http404("Pixabay has no photo with that ID.")
+        context["photo"] = photo
+
+        user = self.request.user
+        if user.is_authenticated:
+            shots = Shot.objects.filter(owner=user)
+            from_shot = None
+            if self.request.GET.get("shot", "").isdigit():
+                from_shot = shots.filter(pk=self.request.GET["shot"]).first()
+            context["has_shots"] = shots.exists()
+            context["form"] = AddReferenceForm(user=user, initial={"shot": from_shot})
+            if from_shot:
+                context["from_shot"] = from_shot
+                analysis = from_shot.latest_analysis()
+                context["matched_tags"] = matching_tags(analysis["tags"], photo) if analysis else []
+                context["already_saved"] = from_shot.matches.filter(reference__pixabay_id=photo["source_id"]).exists()
+        return context
+
+
+class AddReferenceView(LoginRequiredMixin, generic.View):
+    """POST /references/<pixabay_id>/add/: save a Pixabay photo to one of your shots."""
+
+    def post(self, request, pixabay_id):
+        detail_url = reverse("reference-detail", args=[pixabay_id])
+        form = AddReferenceForm(request.POST, user=request.user)
+        if not form.is_valid():
+            messages.error(request, "Choose one of your shots.")
+            return redirect(detail_url)
+        shot = form.cleaned_data["shot"]
+        try:
+            photo = get_photo(pixabay_id)
+        except PhotoSearchError as error:
+            messages.error(request, str(error))
+            return redirect(detail_url)
+        if photo is None:
+            raise Http404("Pixabay has no photo with that ID.")
+
+        # Save the photo's details but not its image link (Pixabay links are temporary).
+        reference, _ = Reference.objects.update_or_create(
+            pixabay_id=pixabay_id,
+            defaults={
+                "page_url": photo["page_url"],
+                "photographer": photo["photographer"],
+                "photographer_url": photo["photographer_url"],
+                "alt_text": photo["alt_text"],
+            },
+        )
+        if ShotMatch.objects.filter(shot=shot, reference=reference).exists():
+            messages.info(request, f"Already saved to “{shot.title}”.")
+        else:
+            # similarity = share of the shot's AI tags this photo matches
+            analysis = shot.latest_analysis()
+            tags = analysis["tags"] if analysis else []
+            similarity = len(matching_tags(tags, photo)) / len(tags) if tags else 0
+            rank = (shot.matches.aggregate(Max("rank"))["rank__max"] or 0) + 1
+            ShotMatch.objects.create(shot=shot, reference=reference, similarity=similarity, rank=rank)
+            logger.info("Reference %s saved to shot %s (%s)", pixabay_id, shot.pk, request.user.username)
+            messages.success(request, f"Saved to “{shot.title}”.")
+        return redirect(shot.get_absolute_url() + "#saved")
+
+
+class RemoveReferenceView(LoginRequiredMixin, generic.View):
+    """POST /shots/<pk>/references/<reference_pk>/remove/: unsave a reference from your shot."""
+
+    def post(self, request, pk, reference_pk):
+        match = get_object_or_404(ShotMatch, shot__pk=pk, shot__owner=request.user, reference__pk=reference_pk)
+        shot = match.shot
+        match.delete()
+        logger.info("Reference %s removed from shot %s (%s)", reference_pk, pk, request.user.username)
+        messages.success(request, "Reference removed.")
+        return redirect(shot.get_absolute_url() + "#saved")
 
 
 class ShotListView(LoginRequiredMixin, generic.ListView):

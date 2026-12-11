@@ -29,16 +29,46 @@ class PhotoSearchError(Exception):
     """Raised when Pixabay can't be reached or returns an error. The message is safe to show users."""
 
 
+def fetch(params, label):
+    """Call the Pixabay API with `params` (the key is added here) and return the JSON.
+
+    `label` describes the request in logs. Pixabay puts the key in the URL, so the URL
+    itself is never logged or displayed.
+    """
+    api_key = settings.PIXABAY_API_KEY
+    if not api_key:
+        logger.error("Pixabay %s skipped: PIXABAY_API_KEY is not set", label)
+        raise PhotoSearchError("Photo search isn't set up yet. Please try again later.")
+
+    request = Request(f"{SEARCH_URL}?{urlencode({'key': api_key, **params})}", headers={"User-Agent": "ShotCoach/1.0"})
+    start = time.monotonic()
+    try:
+        with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            data = json.load(response)
+    except HTTPError as error:
+        logger.error("Pixabay %s failed: HTTP %s", label, error.code)
+        if error.code == 429:
+            raise PhotoSearchError("Too many searches right now. Please wait a minute.") from error
+        if error.code == 400 and "id" in params:
+            return {"hits": [], "totalHits": 0}  # Pixabay's answer to an unknown or out-of-range photo ID
+        if error.code == 400 and params.get("page", 1) > 1:
+            raise PhotoSearchError("There are no more results for this search.") from error
+        raise PhotoSearchError("Photo search is unavailable right now. Please try again.") from error
+    except (URLError, TimeoutError, ValueError) as error:
+        logger.error("Pixabay %s failed: %s", label, type(error).__name__)
+        raise PhotoSearchError("Photo search is unavailable right now. Please try again.") from error
+
+    elapsed_ms = (time.monotonic() - start) * 1000
+    # totalHits is how many results the API will actually page through (at most 500).
+    logger.info("Pixabay %s: %s results in %.0f ms", label, data.get("totalHits", 0), elapsed_ms)
+    return data
+
+
 def search_photos(query, page=1, per_page=PER_PAGE, category="", orientation=""):
     """Search Pixabay for photos and return a dict with simplified photos and paging info.
 
     Optional filters: `category` (e.g. "places") and `orientation` ("horizontal"/"vertical").
     """
-    api_key = settings.PIXABAY_API_KEY
-    if not api_key:
-        logger.error("Photo search skipped: PIXABAY_API_KEY is not set")
-        raise PhotoSearchError("Photo search isn't set up yet. Please try again later.")
-
     # Hash the query so spaces/symbols are safe in a cache key.
     query_hash = hashlib.sha256(query.lower().encode()).hexdigest()[:32]
     cache_key = f"pixabay:{query_hash}:{page}:{per_page}:{category}:{orientation}"
@@ -47,41 +77,14 @@ def search_photos(query, page=1, per_page=PER_PAGE, category="", orientation="")
         logger.info("Pixabay search q=%r page=%s served from cache", query, page)
         return cached
 
-    params = {
-        "key": api_key,
-        "q": query,
-        "image_type": "photo",
-        "safesearch": "true",
-        "page": page,
-        "per_page": per_page,
-    }
+    params = {"q": query, "image_type": "photo", "safesearch": "true", "page": page, "per_page": per_page}
     if category:
         params["category"] = category
     if orientation:
         params["orientation"] = orientation
-    # Pixabay puts the key in the URL, so never log or display this URL.
-    request = Request(f"{SEARCH_URL}?{urlencode(params)}", headers={"User-Agent": "ShotCoach/1.0"})
+    data = fetch(params, f"search q={query!r} page={page}")
 
-    start = time.monotonic()
-    try:
-        with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            data = json.load(response)
-    except HTTPError as error:
-        logger.error("Pixabay search q=%r page=%s failed: HTTP %s", query, page, error.code)
-        if error.code == 429:
-            raise PhotoSearchError("Too many searches right now. Please wait a minute.") from error
-        if error.code == 400 and page > 1:
-            raise PhotoSearchError("There are no more results for this search.") from error
-        raise PhotoSearchError("Photo search is unavailable right now. Please try again.") from error
-    except (URLError, TimeoutError, ValueError) as error:
-        logger.error("Pixabay search q=%r failed: %s", query, type(error).__name__)
-        raise PhotoSearchError("Photo search is unavailable right now. Please try again.") from error
-
-    elapsed_ms = (time.monotonic() - start) * 1000
-    # totalHits is how many results the API will actually page through (at most 500).
     total = data.get("totalHits", 0)
-    logger.info("Pixabay search q=%r page=%s: %s results in %.0f ms", query, page, total, elapsed_ms)
-
     num_pages = max(1, math.ceil(total / per_page))
     result = {
         "photos": [simplify_photo(hit) for hit in data.get("hits", [])],
@@ -93,6 +96,26 @@ def search_photos(query, page=1, per_page=PER_PAGE, category="", orientation="")
     }
     cache.set(cache_key, result, CACHE_SECONDS)
     return result
+
+
+def get_photo(photo_id):
+    """One Pixabay photo by its ID (cached 24 hours), or None if Pixabay doesn't have it.
+
+    Raises PhotoSearchError if Pixabay can't be reached.
+
+    Includes "large_url", a bigger (up to 1280px) image for the reference page.
+    """
+    cache_key = f"pixabay:photo:{photo_id}"
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    data = fetch({"id": photo_id}, f"photo id={photo_id}")
+    hits = data.get("hits", [])
+    if not hits:
+        return None
+    photo = {**simplify_photo(hits[0]), "large_url": hits[0].get("largeImageURL") or hits[0].get("webformatURL", "")}
+    cache.set(cache_key, photo, CACHE_SECONDS)
+    return photo
 
 
 def simplify_photo(hit):
@@ -112,6 +135,12 @@ def simplify_photo(hit):
         "photographer_url": f"https://pixabay.com/users/{user}-{user_id}/" if user and user_id else "",
         "alt_text": f"{tags.capitalize()} (photo by {user})" if tags else f"Photo by {user}",
     }
+
+
+def matching_tags(tags, photo):
+    """The AI tags (single words) that appear in a Pixabay photo's own tags, sorted."""
+    photo_words = {word for tag in photo["tags"] for word in tag.split()}
+    return sorted(set(tags) & photo_words)
 
 
 def find_references(analysis, count=6, candidates_per_query=20):
@@ -138,8 +167,7 @@ def find_references(analysis, count=6, candidates_per_query=20):
             if photo["source_id"] in scored:
                 scored[photo["source_id"]]["score"] += 1
                 continue
-            photo_words = {word for tag in photo["tags"] for word in tag.split()}
-            matched = sorted(tags & photo_words)
+            matched = matching_tags(tags, photo)
             scored[photo["source_id"]] = {
                 **photo,
                 "matched_tags": matched,

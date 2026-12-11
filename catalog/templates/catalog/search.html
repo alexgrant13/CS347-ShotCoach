@@ -12,18 +12,14 @@
   <p class="meta">{{ results.total_results }} professional photo{{ results.total_results|pluralize }} for “{{ query }}”</p>
 
   {% if results.photos %}
-    <ul class="shot-grid">
+    <ul class="shot-grid reference-grid">
       {% for photo in results.photos %}
         <li class="shot-card">
-          <img src="{{ photo.image_url }}" alt="{{ photo.alt_text }}" loading="lazy">
-          <span class="meta">
-            Photo by
-            {% if photo.photographer_url %}<a href="{{ photo.photographer_url }}" target="_blank" rel="noopener">{{ photo.photographer }}</a>{% else %}{{ photo.photographer }}{% endif %}
-            on <a href="{{ photo.page_url }}" target="_blank" rel="noopener">Pixabay</a>
-          </span>
+          <a href="{% url 'reference-detail' photo.source_id %}"><img src="{{ photo.image_url }}" alt="{{ photo.alt_text }}" loading="lazy"></a>
         </li>
       {% endfor %}
     </ul>
+    <p class="meta">Photos from <a href="https://pixabay.com" target="_blank" rel="noopener">Pixabay</a>. Click a photo to see it large and save it to a shot.</p>
 
     {% if results.has_previous or results.has_next %}
       <nav class="pagination" aria-label="Pages">

@@ -25,6 +25,29 @@
   </div>
 </article>
 
+{% if saved %}
+<section id="saved" class="coaching" aria-labelledby="saved-heading">
+  <h2 id="saved-heading">Saved references</h2>
+  <ul class="shot-grid reference-grid">
+    {% for item in saved %}
+      <li class="shot-card">
+        {% if item.photo %}
+          <a href="{% url 'reference-detail' item.reference.pixabay_id %}?shot={{ shot.pk }}"><img src="{{ item.photo.image_url }}" alt="{{ item.photo.alt_text }}" loading="lazy"></a>
+        {% else %}
+          <a href="{{ item.reference.page_url }}" target="_blank" rel="noopener">{{ item.reference.alt_text|default:"View on Pixabay" }}</a>
+        {% endif %}
+        <form method="post" action="{% url 'reference-remove' shot.pk item.reference.pk %}" class="remove-form">
+          {% csrf_token %}
+          <span class="meta">{% widthratio item.match.similarity 1 100 %}% tag match</span>
+          <button type="submit" class="button">Remove</button>
+        </form>
+      </li>
+    {% endfor %}
+  </ul>
+  <p class="meta">Photos from <a href="https://pixabay.com" target="_blank" rel="noopener">Pixabay</a></p>
+</section>
+{% endif %}
+
 <section id="references" class="coaching" aria-labelledby="references-heading">
   <h2 id="references-heading">Professional references</h2>
 
@@ -37,23 +60,18 @@
     {% if analysis.tags %}<p class="meta">Looking for: {{ analysis.tags|join:", " }}</p>{% endif %}
 
     {% if references %}
+      <p class="meta">Click a photo to see it large and save it to a shot.</p>
       <ul class="shot-grid reference-grid">
         {% for photo in references %}
           <li class="shot-card">
-            <img src="{{ photo.image_url }}" alt="{{ photo.alt_text }}" loading="lazy">
-            <span class="meta">
-              {% if photo.matched_tags %}<span class="tag-match">Matches: {{ photo.matched_tags|join:", " }}</span><br>{% endif %}
-              Photo by
-              {% if photo.photographer_url %}<a href="{{ photo.photographer_url }}" target="_blank" rel="noopener">{{ photo.photographer }}</a>{% else %}{{ photo.photographer }}{% endif %}
-              on <a href="{{ photo.page_url }}" target="_blank" rel="noopener">Pixabay</a>
-            </span>
+            <a href="{% url 'reference-detail' photo.source_id %}?shot={{ shot.pk }}"><img src="{{ photo.image_url }}" alt="{{ photo.alt_text }}" loading="lazy"></a>
           </li>
         {% endfor %}
       </ul>
+      <p class="meta">Photos from <a href="https://pixabay.com" target="_blank" rel="noopener">Pixabay</a> · Analyzed {{ analyzed_at|date:"M j, Y, g:i a" }}{% if analysis_model %} · {{ analysis_model }}{% endif %}</p>
     {% else %}
       <p class="meta">Reference photos aren't available right now.</p>
     {% endif %}
-    <p class="meta">Analyzed {{ analyzed_at|date:"M j, Y, g:i a" }}{% if analysis_model %} · {{ analysis_model }}{% endif %}</p>
   {% else %}
     <p>No references yet. Press <strong>Find professional references</strong> and the AI will study your photo's subject, light, and mood to find similar professional shots.</p>
   {% endif %}

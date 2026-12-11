@@ -79,8 +79,19 @@ class SearchForm(forms.Form):
 
 
 class ProfileForm(forms.ModelForm):
-    """Edit your gear and skill level (used to tailor coaching tips)."""
+    """Edit your gear and skill level."""
 
     class Meta:
         model = Profile
         fields = ["skill_level", "camera", "lenses", "favorite_styles"]
+
+
+class AddReferenceForm(forms.Form):
+    """Pick one of your own shots to save a Pixabay reference photo to."""
+
+    shot = forms.ModelChoiceField(queryset=Shot.objects.none(), empty_label=None, label="Add to shot")
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Only the user's own shots are valid choices, so nobody can add to someone else's shot.
+        self.fields["shot"].queryset = Shot.objects.filter(owner=user)

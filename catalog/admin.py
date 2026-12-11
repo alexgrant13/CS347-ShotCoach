@@ -11,7 +11,7 @@ class ProfileAdmin(admin.ModelAdmin):
 
 @admin.register(Reference)
 class ReferenceAdmin(admin.ModelAdmin):
-    list_display = ("pexels_id", "photographer", "alt_text")
+    list_display = ("pixabay_id", "photographer", "alt_text")
     search_fields = ("photographer", "alt_text")
 
 

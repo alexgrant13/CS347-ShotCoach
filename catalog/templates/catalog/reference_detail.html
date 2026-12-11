@@ -1,0 +1,42 @@
+{% extends "catalog/base.html" %}
+
+{% block title %}Reference photo · ShotCoach{% endblock %}
+
+{% block content %}
+{% if error %}
+  <h1>Reference photo</h1>
+  <p class="error" role="alert">{{ error }}</p>
+{% else %}
+<article class="shot-detail reference-detail">
+  {# If Pixabay refuses the large image (e.g. too many requests), fall back to the smaller one. #}
+  <img src="{{ photo.large_url }}" alt="{{ photo.alt_text }}" class="reference-image"
+       onerror="this.onerror = null; this.src = '{{ photo.image_url|escapejs }}';">
+  <div>
+    {% if from_shot %}<p><a href="{{ from_shot.get_absolute_url }}#references">‹ Back to {{ from_shot.title }}</a></p>{% endif %}
+    <h1>Reference photo</h1>
+    <p class="meta">
+      Photo by
+      {% if photo.photographer_url %}<a href="{{ photo.photographer_url }}" target="_blank" rel="noopener">{{ photo.photographer }}</a>{% else %}{{ photo.photographer }}{% endif %}
+      on <a href="{{ photo.page_url }}" target="_blank" rel="noopener">Pixabay</a>
+    </p>
+    {% if photo.tags %}<p class="meta">Tags: {{ photo.tags|join:", " }}</p>{% endif %}
+    {% if matched_tags %}<p class="tag-match">Matches “{{ from_shot.title }}”: {{ matched_tags|join:", " }}</p>{% endif %}
+
+    {% if user.is_authenticated %}
+      {% if has_shots %}
+        {% if already_saved %}<p>Saved to “{{ from_shot.title }}”.</p>{% endif %}
+        <form method="post" action="{% url 'reference-add' photo.source_id %}" class="form">
+          {% csrf_token %}
+          {{ form.as_p }}
+          <div><button type="submit" class="button button-primary">Add to shot</button></div>
+        </form>
+      {% else %}
+        <p><a href="{% url 'shot-create' %}">Upload a shot</a> first, then you can save references to it.</p>
+      {% endif %}
+    {% else %}
+      <p><a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">Log in</a> to add this photo to one of your shots.</p>
+    {% endif %}
+  </div>
+</article>
+{% endif %}
+{% endblock %}

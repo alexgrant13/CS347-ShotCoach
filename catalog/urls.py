@@ -19,6 +19,9 @@ urlpatterns = [
     path('shots/<int:pk>/edit/', views.ShotUpdateView.as_view(), name='shot-update'),
     path('shots/<int:pk>/delete/', views.ShotDeleteView.as_view(), name='shot-delete'),
     path('shots/<int:pk>/analyze/', views.AnalyzeShotView.as_view(), name='shot-analyze'),
+    path('shots/<int:pk>/references/<int:reference_pk>/remove/', views.RemoveReferenceView.as_view(), name='reference-remove'),
+    path('references/<int:pixabay_id>/', views.ReferenceDetailView.as_view(), name='reference-detail'),
+    path('references/<int:pixabay_id>/add/', views.AddReferenceView.as_view(), name='reference-add'),
     path('profile/', views.ProfileDetailView.as_view(), name='profile'),
     path('profile/edit/', views.ProfileUpdateView.as_view(), name='profile-update'),
 ]

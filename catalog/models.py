@@ -35,11 +35,14 @@ class Profile(models.Model):
 
 
 class Reference(models.Model):
-    """A professional photo pulled from the Pexels API."""
+    """A professional Pixabay photo that a user saved to one of their shots."""
 
-    pexels_id = models.PositiveIntegerField(unique=True)
-    image_url = models.URLField(max_length=500, help_text="Direct link to the image file")
-    page_url = models.URLField(max_length=500, help_text="Photo's page on Pexels")
+    pixabay_id = models.PositiveIntegerField(unique=True)
+    image_url = models.URLField(
+        max_length=500, blank=True,
+        help_text="Left blank: Pixabay image links are temporary, so they're fetched fresh by ID",
+    )
+    page_url = models.URLField(max_length=500, help_text="Photo's page on Pixabay")
     photographer = models.CharField(max_length=100)
     photographer_url = models.URLField(max_length=500, blank=True)
     alt_text = models.CharField(max_length=300, blank=True)
@@ -48,7 +51,7 @@ class Reference(models.Model):
         ordering = ["-id"]
 
     def __str__(self):
-        return f"Pexels #{self.pexels_id} by {self.photographer}"
+        return f"Pixabay #{self.pixabay_id} by {self.photographer}"
 
 
 class Shot(models.Model):
@@ -105,6 +108,11 @@ class Shot(models.Model):
         return " · ".join(parts) or "No EXIF data"
 
     settings_summary.short_description = "Camera settings"
+
+    def latest_analysis(self):
+        """The newest AI analysis as a dict (see Critique.parsed), or None if never analyzed."""
+        latest = self.critiques.first()  # newest first (Critique.Meta.ordering)
+        return latest.parsed() if latest else None
 
 
 class ShotMatch(models.Model):

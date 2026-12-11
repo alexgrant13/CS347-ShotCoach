@@ -13,7 +13,7 @@ from django.urls import reverse
 from PIL import Image
 
 from . import coach, pixabay
-from .models import Critique, Profile, Shot
+from .models import Critique, Profile, Reference, Shot, ShotMatch
 
 # Uploaded test photos go to a throwaway folder, never the real media/.
 TEMP_MEDIA = tempfile.mkdtemp()
@@ -301,9 +301,9 @@ class SearchViewTests(TestCase):
         urlopen.return_value = fake_pixabay_response(photos=1)
         response = self.client.get(reverse("search"), {"q": "neon portrait", "page": "1"})
         self.assertContains(response, "https://pixabay.com/get/100_640.jpg")
-        self.assertContains(response, "AnaLens")
-        # Linked once (the "Pixabay" credit), not also around the image: avoids WAVE's redundant-link alert
-        self.assertContains(response, 'href="https://pixabay.com/photos/neon-100/"', count=1)
+        # The photo links to its reference page; the credit lives there, not on the card
+        self.assertContains(response, f'href="{reverse("reference-detail", args=[100])}"')
+        self.assertNotContains(response, "Photo by")  # (the name stays in the alt text)
         self.assertContains(response, ">Pixabay</a>")
         self.assertContains(response, "Page 1 of 3")
         self.assertContains(response, "?q=neon%20portrait&amp;page=2")
@@ -502,7 +502,8 @@ class AnalyzeShotTests(TestCase):
             response = self.client.get(self.shot.get_absolute_url())
         self.assertEqual(find.call_args.args[0]["queries"][0], "neon street rain night")
         self.assertContains(response, "https://pixabay.com/get/1_640.jpg")
-        self.assertContains(response, "Matches: neon, rain")
+        self.assertContains(response, f'href="{reverse("reference-detail", args=[1])}?shot={self.shot.pk}"')
+        self.assertNotContains(response, "Photo by")  # no credit text on the cards
 
     @mock.patch("catalog.coach.urlopen")
     def test_both_models_busy_shows_friendly_error(self, urlopen):
@@ -635,3 +636,138 @@ class FindReferencesTests(TestCase):
         self.assertIn("category=places", filtered)
         self.assertIn("orientation=vertical", filtered)
         self.assertNotIn("category=", plain)
+
+
+# ---------- Reference page: view a Pixabay photo and save it to a shot ----------
+
+PHOTO = {
+    "source_id": 100, "image_url": "https://pixabay.com/get/100_640.jpg", "large_url": "https://pixabay.com/get/100_1280.jpg",
+    "page_url": "https://pixabay.com/photos/neon-100/", "photographer": "AnaLens",
+    "photographer_url": "https://pixabay.com/users/AnaLens-42/", "alt_text": "Neon, portrait (photo by AnaLens)",
+    "tags": ["neon", "portrait", "night city"],
+}
+
+
+@override_settings(PIXABAY_API_KEY="test-key")
+class GetPhotoTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_fetches_by_id_and_caches(self, urlopen):
+        urlopen.return_value = fake_pixabay_response(photos=1)
+        photo = pixabay.get_photo(100)
+        self.assertEqual(photo["source_id"], 100)
+        self.assertEqual(photo["photographer"], "AnaLens")
+        self.assertIn("id=100", urlopen.call_args.args[0].full_url)
+        pixabay.get_photo(100)
+        self.assertEqual(urlopen.call_count, 1)  # second call served from cache
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_unknown_id_is_none(self, urlopen):
+        urlopen.side_effect = HTTPError("url", 400, "Bad Request", {}, None)
+        with self.assertLogs("catalog.pixabay", "ERROR"):
+            self.assertIsNone(pixabay.get_photo(999))
+
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_outage_raises(self, urlopen):
+        urlopen.side_effect = URLError("down")
+        with self.assertLogs("catalog.pixabay", "ERROR"), self.assertRaises(pixabay.PhotoSearchError):
+            pixabay.get_photo(100)
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA)
+@mock.patch("catalog.views.get_photo", return_value=PHOTO)
+class ReferencePageTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ivy", password="test-pass-123")
+        self.shot = Shot.objects.create(owner=self.user, title="Neon alley", image=make_image())
+        Critique.objects.create(shot=self.shot, tips=json.dumps({"tags": ["neon", "night", "rain", "street"]}))
+        self.other_shot = Shot.objects.create(owner=self.user, title="Beach", image=make_image())
+        self.url = reverse("reference-detail", args=[100])
+        self.add_url = reverse("reference-add", args=[100])
+        self.client.force_login(self.user)
+
+    def test_page_shows_photo_credit_and_tag_matches(self, get_photo):
+        response = self.client.get(self.url, {"shot": self.shot.pk})
+        self.assertContains(response, "https://pixabay.com/get/100_1280.jpg")
+        self.assertContains(response, "AnaLens")
+        self.assertContains(response, 'href="https://pixabay.com/photos/neon-100/"')
+        self.assertContains(response, "Matches “Neon alley”: neon, night")
+        self.assertContains(response, "‹ Back to Neon alley")
+        self.assertEqual(response.context["form"]["shot"].value(), self.shot.pk)  # preselected
+
+    def test_dropdown_lists_only_your_shots(self, get_photo):
+        stranger = User.objects.create_user("jay", password="test-pass-123")
+        Shot.objects.create(owner=stranger, title="Not yours", image=make_image())
+        response = self.client.get(self.url)
+        self.assertContains(response, "Beach")
+        self.assertNotContains(response, "Not yours")
+
+    def test_logged_out_can_view_but_is_asked_to_log_in(self, get_photo):
+        self.client.logout()
+        response = self.client.get(self.url)
+        self.assertContains(response, "to add this photo to one of your shots")
+        self.assertNotContains(response, "Add to shot")
+
+    def test_unknown_photo_is_404(self, get_photo):
+        get_photo.return_value = None
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+
+    def test_add_saves_reference_without_image_link(self, get_photo):
+        response = self.client.post(self.add_url, {"shot": self.shot.pk}, follow=True)
+        self.assertRedirects(response, self.shot.get_absolute_url() + "#saved")
+        reference = Reference.objects.get(pixabay_id=100)
+        self.assertEqual(reference.image_url, "")  # Pixabay links are temporary, so not stored
+        self.assertEqual(reference.photographer, "AnaLens")
+        match = ShotMatch.objects.get(shot=self.shot, reference=reference)
+        self.assertEqual(match.similarity, 0.5)  # neon + night of 4 tags
+        self.assertEqual(match.rank, 1)
+        self.assertContains(response, "Saved to “Neon alley”.")
+        self.assertContains(response, "Saved references")
+        self.assertContains(response, "50% tag match")
+        self.assertContains(response, "https://pixabay.com/get/100_640.jpg")  # fetched fresh by ID
+
+    def test_adding_twice_does_not_duplicate(self, get_photo):
+        self.client.post(self.add_url, {"shot": self.shot.pk})
+        response = self.client.post(self.add_url, {"shot": self.shot.pk}, follow=True)
+        self.assertEqual(ShotMatch.objects.count(), 1)
+        self.assertContains(response, "Already saved to “Neon alley”.")
+
+    def test_rank_counts_up_and_reference_is_shared(self, get_photo):
+        self.client.post(self.add_url, {"shot": self.other_shot.pk})
+        self.client.post(self.add_url, {"shot": self.shot.pk})
+        self.assertEqual(Reference.objects.count(), 1)  # one row reused by both shots
+        get_photo.return_value = {**PHOTO, "source_id": 200}
+        self.client.post(reverse("reference-add", args=[200]), {"shot": self.shot.pk})
+        self.assertEqual([m.rank for m in self.shot.matches.all()], [1, 2])
+
+    def test_cannot_add_to_someone_elses_shot(self, get_photo):
+        stranger = User.objects.create_user("jay", password="test-pass-123")
+        theirs = Shot.objects.create(owner=stranger, title="Not yours", image=make_image())
+        response = self.client.post(self.add_url, {"shot": theirs.pk}, follow=True)
+        self.assertFalse(ShotMatch.objects.exists())
+        self.assertContains(response, "Choose one of your shots.")
+
+    def test_add_requires_login(self, get_photo):
+        self.client.logout()
+        self.assertRedirects(self.client.post(self.add_url, {"shot": self.shot.pk}), f"{reverse('login')}?next={self.add_url}")
+
+    def test_remove(self, get_photo):
+        self.client.post(self.add_url, {"shot": self.shot.pk})
+        reference = Reference.objects.get()
+        remove_url = reverse("reference-remove", args=[self.shot.pk, reference.pk])
+        stranger = User.objects.create_user("jay", password="test-pass-123")
+        self.client.force_login(stranger)
+        self.assertEqual(self.client.post(remove_url).status_code, 404)  # not their shot
+        self.client.force_login(self.user)
+        response = self.client.post(remove_url, follow=True)
+        self.assertContains(response, "Reference removed.")
+        self.assertFalse(ShotMatch.objects.exists())
+        self.assertTrue(Reference.objects.exists())  # the photo record stays for other shots
+
+    def test_saved_reference_survives_pixabay_outage(self, get_photo):
+        self.client.post(self.add_url, {"shot": self.shot.pk})
+        get_photo.side_effect = pixabay.PhotoSearchError("down")
+        response = self.client.get(self.shot.get_absolute_url())
+        self.assertContains(response, 'href="https://pixabay.com/photos/neon-100/"')  # falls back to a link
