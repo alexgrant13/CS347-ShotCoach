@@ -157,6 +157,13 @@ LOGOUT_REDIRECT_URL = "/"
 # Pixabay API (reference photos). Set PIXABAY_API_KEY in .env; never commit it.
 PIXABAY_API_KEY = env("PIXABAY_API_KEY", default="")
 
+# Gemini API (AI coaching, S110). Free key: https://aistudio.google.com/api-keys
+GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
+# Fast, free, image-capable model first; if it is overloaded (503) or rate-limited (429),
+# coaching retries once with the fallback model.
+GEMINI_MODEL = env("GEMINI_MODEL", default="gemini-3.5-flash-lite")
+GEMINI_FALLBACK_MODEL = env("GEMINI_FALLBACK_MODEL", default="gemini-3.8-flash")
+
 
 # Logging: send warnings/errors (and ShotCoach's own info messages) to the
 # console, so they appear in the terminal locally and in `docker compose logs`.

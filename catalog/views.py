@@ -1,15 +1,18 @@
+import json
 import logging
 
+from django.contrib import messages
 from django.db.models import Q
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, redirect, render
 
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views import generic
 from django.urls import reverse_lazy
 
 from .forms import ProfileForm, SearchForm, ShotForm
-from .models import Board, Profile, Reference, Shot
-from .pixabay import PhotoSearchError, search_photos
+from .models import Board, Critique, Profile, Reference, Shot
+from .coach import CoachError, analyze_shot
+from .pixabay import PhotoSearchError, find_references, search_photos
 
 logger = logging.getLogger(__name__)
 
@@ -59,12 +62,53 @@ class ShotCreateView(LoginRequiredMixin, generic.CreateView):
 
 
 class ShotDetailView(LoginRequiredMixin, generic.DetailView):
-    """Show one of the user's shots."""
+    """Show one of the user's shots, the AI's analysis, and matching professional references."""
 
     model = Shot
 
     def get_queryset(self):
         return Shot.objects.filter(owner=self.request.user)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        latest = self.object.critiques.first()  # newest first (Critique.Meta.ordering)
+        if latest:
+            analysis = latest.parsed()
+            if not analysis["queries"] and self.object.keywords:
+                analysis["queries"] = [" ".join(self.object.keywords[:3])]
+            context["analysis"] = analysis
+            context["analyzed_at"] = latest.created_at
+            context["analysis_model"] = latest.model_name
+            # Re-run the (24-hour cached) Pixabay searches from the AI's plan. Pixabay doesn't
+            # allow storing its image links, so matches are fetched rather than saved.
+            try:
+                context["references"] = find_references(analysis)
+            except PhotoSearchError:
+                context["references"] = []
+        return context
+
+
+class AnalyzeShotView(LoginRequiredMixin, generic.View):
+    """POST /shots/<pk>/analyze/: AI analyzes one of your shots and plans reference searches (S110)."""
+
+    def post(self, request, pk):
+        shot = get_object_or_404(Shot, pk=pk, owner=request.user)
+        try:
+            result = analyze_shot(shot)
+        except CoachError as error:
+            messages.error(request, str(error))
+        else:
+            shot.keywords = result["queries"]
+            shot.save(update_fields=["keywords"])
+            # The analysis is stored as JSON in Critique.tips (no migration needed).
+            Critique.objects.create(
+                shot=shot,
+                tips=json.dumps({key: result[key] for key in ("description", "queries", "tags", "category", "orientation")}),
+                model_name=result["model"],
+            )
+            logger.info("Analysis saved for shot %s (%s)", shot.pk, request.user.username)
+            messages.success(request, "Your references are ready.")
+        return redirect(shot.get_absolute_url() + "#references")
 
 
 class ShotListView(LoginRequiredMixin, generic.ListView):

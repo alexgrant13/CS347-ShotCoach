@@ -355,3 +355,42 @@ a {
     padding: 2rem 1rem;
   }
 }
+
+/* Flash messages (e.g. "Your coaching is ready.") */
+.messages {
+  margin-bottom: 1.5rem;
+}
+
+.message {
+  margin: 0 0 0.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--accent-dark);
+  font-weight: 600;
+}
+
+.message-error {
+  border-color: #b00020;
+  color: #b00020;
+}
+
+/* AI analysis and references (S110) */
+.coach-form {
+  margin-top: 1.5rem;
+}
+
+.coach-form button:disabled {
+  cursor: progress;
+  opacity: 0.8;
+}
+
+.coaching {
+  margin-top: 3rem;
+  border-top: 1px solid var(--black);
+  padding-top: 1.5rem;
+}
+
+.tag-match {
+  font-weight: 600;
+  color: var(--accent-dark);
+}

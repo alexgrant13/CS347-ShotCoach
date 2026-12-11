@@ -12,8 +12,8 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
-from . import pixabay
-from .models import Profile, Shot
+from . import coach, pixabay
+from .models import Critique, Profile, Shot
 
 # Uploaded test photos go to a throwaway folder, never the real media/.
 TEMP_MEDIA = tempfile.mkdtemp()
@@ -410,3 +410,228 @@ class LoggingTests(TestCase):
     def test_middleware_skips_static_and_media(self):
         with self.assertNoLogs("catalog.requests", "INFO"):
             self.client.get("/media/does-not-exist.jpg")
+
+
+# ---------- S110 AI photo analysis (Gemini) + reference search ----------
+
+ANALYSIS_JSON = {
+    "description": "A rainy night street lit by neon signs.",
+    "queries": ["Neon Street Rain Night extra words", "neon street night", "city night", "a fourth query"],
+    "tags": ["neon", "Rain", "night", "street", "neon", "reflections", "two words"],
+    "category": "places",
+}
+
+
+def fake_gemini_response(payload=None, text=None):
+    body = {
+        "object": "interaction",
+        "status": "completed",
+        "model": "gemini-4-hydrogen",
+        "steps": [{"type": "model_output", "content": [{"type": "text", "text": text if text is not None else json.dumps(payload or ANALYSIS_JSON)}]}],
+        "usage": {"total_tokens": 1234},
+    }
+    response = mock.MagicMock()
+    response.__enter__.return_value = io.BytesIO(json.dumps(body).encode())
+    return response
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA, GEMINI_API_KEY="gemini-test-key", GEMINI_MODEL="gemini-4-hydrogen",
+                   GEMINI_FALLBACK_MODEL="gemini-3.8-flash", PIXABAY_API_KEY="")
+class AnalyzeShotTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user("ivy", password="test-pass-123")
+        # make_image() is 40x30, so the photo is horizontal
+        self.shot = Shot.objects.create(owner=self.user, title="Neon alley", idea_text="moody night", image=make_image())
+        self.client.force_login(self.user)
+        self.url = reverse("shot-analyze", args=[self.shot.pk])
+
+    @mock.patch("catalog.coach.urlopen")
+    def test_request_sends_photo_details_and_schema(self, urlopen):
+        urlopen.return_value = fake_gemini_response()
+        self.client.post(self.url)
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.get_header("X-goog-api-key"), "gemini-test-key")
+        self.assertNotIn("gemini-test-key", request.full_url)
+        body = json.loads(request.data)
+        self.assertEqual(body["model"], "gemini-4-hydrogen")
+        schema = body["response_format"]["schema"]
+        self.assertEqual(set(schema["required"]), {"description", "queries", "tags", "category"})
+        self.assertIn("places", schema["properties"]["category"]["enum"])
+        text_part, image_part = body["input"]
+        self.assertIn("Neon alley", text_part["text"])
+        self.assertIn("moody night", text_part["text"])
+        self.assertEqual(image_part["mime_type"], "image/jpeg")
+
+    @mock.patch("catalog.coach.urlopen")
+    def test_analysis_is_cleaned_and_saved(self, urlopen):
+        urlopen.return_value = fake_gemini_response()
+        response = self.client.post(self.url, follow=True)
+        self.assertRedirects(response, self.shot.get_absolute_url() + "#references")
+        critique = self.shot.critiques.get()
+        self.assertEqual(critique.model_name, "gemini-4-hydrogen")
+        self.assertEqual(critique.parsed(), {
+            "description": "A rainy night street lit by neon signs.",
+            "queries": ["neon street rain night", "neon street night", "city night"],  # lowercased, 4 words max, 3 max
+            "tags": ["neon", "rain", "night", "street", "reflections", "two"],  # one word each, no duplicates
+            "category": "places",
+            "orientation": "horizontal",  # from the photo's size, not the AI
+        })
+        self.shot.refresh_from_db()
+        self.assertEqual(self.shot.keywords, ["neon street rain night", "neon street night", "city night"])
+        self.assertContains(response, "Your references are ready.")
+        self.assertContains(response, "What the AI sees:")
+        self.assertContains(response, "neon street rain night · neon street night · city night")
+        self.assertContains(response, "Find references again")
+        self.assertNotContains(response, "tip")  # coaching tips are gone
+
+    @mock.patch("catalog.coach.urlopen")
+    def test_unknown_category_dropped(self, urlopen):
+        urlopen.return_value = fake_gemini_response({**ANALYSIS_JSON, "category": "spaceships"})
+        self.client.post(self.url)
+        self.assertEqual(self.shot.critiques.get().parsed()["category"], "")
+
+    @mock.patch("catalog.coach.urlopen")
+    def test_references_use_the_analysis(self, urlopen):
+        urlopen.return_value = fake_gemini_response()
+        self.client.post(self.url)
+        fake = [{"source_id": 1, "image_url": "https://pixabay.com/get/1_640.jpg", "page_url": "https://pixabay.com/photos/1/",
+                 "photographer": "AnaLens", "photographer_url": "", "alt_text": "Neon (photo by AnaLens)",
+                 "tags": ["neon", "rain"], "matched_tags": ["neon", "rain"], "score": 7}]
+        with mock.patch("catalog.views.find_references", return_value=fake) as find:
+            response = self.client.get(self.shot.get_absolute_url())
+        self.assertEqual(find.call_args.args[0]["queries"][0], "neon street rain night")
+        self.assertContains(response, "https://pixabay.com/get/1_640.jpg")
+        self.assertContains(response, "Matches: neon, rain")
+
+    @mock.patch("catalog.coach.urlopen")
+    def test_both_models_busy_shows_friendly_error(self, urlopen):
+        urlopen.side_effect = HTTPError("url", 429, "Too Many Requests", {}, None)
+        with self.assertLogs("catalog.coach", "ERROR"):
+            response = self.client.post(self.url, follow=True)
+        self.assertEqual(urlopen.call_count, 2)  # primary, then fallback
+        self.assertContains(response, "The AI is busy right now")
+        self.assertFalse(self.shot.critiques.exists())
+
+    @mock.patch("catalog.coach.urlopen")
+    def test_falls_back_when_primary_overloaded(self, urlopen):
+        urlopen.side_effect = [HTTPError("url", 503, "Service Unavailable", {}, None), fake_gemini_response()]
+        with self.assertLogs("catalog.coach", "INFO") as logs:
+            self.client.post(self.url)
+        models = [json.loads(call.args[0].data)["model"] for call in urlopen.call_args_list]
+        self.assertEqual(models, ["gemini-4-hydrogen", "gemini-3.8-flash"])
+        self.assertTrue(self.shot.critiques.exists())
+        self.assertIn("busy, retrying with gemini-3.8-flash", "\n".join(logs.output))
+
+    @mock.patch("catalog.coach.urlopen")
+    def test_bad_request_does_not_retry(self, urlopen):
+        urlopen.side_effect = HTTPError("url", 400, "Bad Request", {}, None)
+        with self.assertLogs("catalog.coach", "ERROR"):
+            response = self.client.post(self.url, follow=True)
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertContains(response, "unavailable right now")
+
+    @mock.patch("catalog.coach.urlopen")
+    def test_unreadable_answer_saves_nothing(self, urlopen):
+        urlopen.return_value = fake_gemini_response(text="not json")
+        response = self.client.post(self.url, follow=True)
+        self.assertContains(response, "unreadable answer")
+        self.assertFalse(self.shot.critiques.exists())
+
+    @override_settings(GEMINI_API_KEY="")
+    @mock.patch("catalog.coach.urlopen")
+    def test_missing_key_does_not_call_api(self, urlopen):
+        with self.assertLogs("catalog.coach", "ERROR"):
+            response = self.client.post(self.url, follow=True)
+        self.assertContains(response, "isn&#x27;t set up yet")
+        urlopen.assert_not_called()
+
+    def test_get_not_allowed_and_login_required(self):
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.client.logout()
+        self.assertRedirects(self.client.post(self.url), f"{reverse('login')}?next={self.url}")
+
+    @mock.patch("catalog.coach.urlopen")
+    def test_cannot_analyze_someone_elses_shot(self, urlopen):
+        other = User.objects.create_user("jay", password="test-pass-123")
+        self.client.force_login(other)
+        self.assertEqual(self.client.post(self.url).status_code, 404)
+        urlopen.assert_not_called()
+
+    @mock.patch("catalog.coach.urlopen")
+    def test_success_is_logged_with_latency(self, urlopen):
+        urlopen.return_value = fake_gemini_response()
+        with self.assertLogs("catalog.coach", "INFO") as logs:
+            self.client.post(self.url)
+        self.assertRegex(logs.output[0], r"Analyzed shot \d+ with gemini-4-hydrogen in \d+ ms \(1234 tokens\)")
+
+    def test_orientation(self):
+        self.assertEqual(coach.orientation_of(400, 300), "horizontal")
+        self.assertEqual(coach.orientation_of(300, 400), "vertical")
+        self.assertEqual(coach.orientation_of(300, 310), "")
+
+    def test_old_or_plain_critique_still_renders(self):
+        Critique.objects.create(shot=self.shot, tips="Try a tripod.")
+        self.shot.keywords = ["neon street"]
+        self.shot.save()
+        with mock.patch("catalog.views.find_references", return_value=[]) as find:
+            response = self.client.get(self.shot.get_absolute_url())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(find.call_args.args[0]["queries"], ["neon street"])  # falls back to saved keywords
+
+
+class FindReferencesTests(TestCase):
+    """pixabay.find_references() runs the AI's queries and ranks candidates by tag overlap."""
+
+    def photo(self, n, tags, photographer=""):
+        return {"source_id": n, "image_url": f"u{n}", "page_url": "", "photographer": photographer, "photographer_url": "",
+                "alt_text": "", "tags": tags}
+
+    def test_one_photo_per_photographer(self):
+        analysis = {"queries": ["sky"], "tags": ["sky"], "category": "", "orientation": ""}
+        photos = [self.photo(1, ["sky"], "Ann"), self.photo(2, ["sky"], "Ann"), self.photo(3, ["sky"], "Ben")]
+        with mock.patch("catalog.pixabay.search_photos", return_value={"photos": photos}):
+            refs = pixabay.find_references(analysis)
+        self.assertEqual([r["source_id"] for r in refs], [1, 3])
+
+    def test_ranking_by_tags_and_query_specificity(self):
+        analysis = {"queries": ["neon street rain", "neon street", "city night"], "tags": ["neon", "rain", "night", "street"],
+                    "category": "places", "orientation": "horizontal"}
+        results = {
+            "neon street rain": [self.photo(1, ["neon", "street"]), self.photo(2, ["dog"])],
+            "neon street": [self.photo(1, ["neon", "street"]), self.photo(3, ["neon sign", "rain", "night street"])],
+            "city night": [self.photo(4, ["city"])],
+        }
+        with mock.patch("catalog.pixabay.search_photos", side_effect=lambda q, **kw: {"photos": results[q]}) as search:
+            refs = pixabay.find_references(analysis, count=3)
+        # 3: 4 tags matched (8) + 2nd query (2) = 10
+        # 1: 2 tags (4) + 1st query (3) + also found by 2nd (1) = 8
+        # 2: no tags (0) + 1st query (3) = 3; 4: no tags + 3rd query (1) = 1 -> cut
+        self.assertEqual([r["source_id"] for r in refs], [3, 1, 2])
+        self.assertEqual(refs[0]["matched_tags"], ["neon", "night", "rain", "street"])
+        search.assert_any_call("neon street rain", per_page=20, category="places", orientation="horizontal")
+
+    def test_retries_without_filters_when_empty(self):
+        analysis = {"queries": ["rare thing"], "tags": [], "category": "music", "orientation": "vertical"}
+        calls = []
+
+        def fake(q, **kw):
+            calls.append(kw)
+            return {"photos": [] if kw.get("category") else [self.photo(9, [])]}
+
+        with mock.patch("catalog.pixabay.search_photos", side_effect=fake):
+            refs = pixabay.find_references(analysis)
+        self.assertEqual([r["source_id"] for r in refs], [9])
+        self.assertEqual(calls[1], {"per_page": 20})
+
+    @override_settings(PIXABAY_API_KEY="test-key")
+    @mock.patch("catalog.pixabay.urlopen")
+    def test_filters_sent_to_pixabay_and_cached_separately(self, urlopen):
+        cache.clear()
+        urlopen.side_effect = [fake_pixabay_response(), fake_pixabay_response()]
+        pixabay.search_photos("neon", category="places", orientation="vertical")
+        pixabay.search_photos("neon")
+        filtered, plain = [call.args[0].full_url for call in urlopen.call_args_list]
+        self.assertIn("category=places", filtered)
+        self.assertIn("orientation=vertical", filtered)
+        self.assertNotIn("category=", plain)

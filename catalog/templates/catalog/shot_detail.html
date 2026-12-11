@@ -14,6 +14,57 @@
     </div>
     {% if shot.idea_text %}<p>{{ shot.idea_text }}</p>{% endif %}
     <p class="meta">{{ shot.settings_summary }}</p>
+
+    <form method="post" action="{% url 'shot-analyze' shot.pk %}" class="coach-form" id="analyze-form">
+      {% csrf_token %}
+      <button type="submit" class="button button-primary" id="analyze-button">
+        {% if analysis %}Find references again{% else %}Find professional references{% endif %}
+      </button>
+      <p class="meta">Google Gemini AI analyzes your photo to find similar professional shots (5–20 seconds). Your photo is sent to Google, which may use it to improve its products.</p>
+    </form>
   </div>
 </article>
+
+<section id="references" class="coaching" aria-labelledby="references-heading">
+  <h2 id="references-heading">Professional references</h2>
+
+  {% if analysis %}
+    {% if analysis.description %}<p class="coach-description"><strong>What the AI sees:</strong> {{ analysis.description }}</p>{% endif %}
+    <p class="meta">
+      Searched for: {{ analysis.queries|join:" · " }}{% if analysis.category %} · Category: {{ analysis.category }}{% endif %}{% if analysis.orientation %} · {{ analysis.orientation|capfirst }} photos{% endif %}
+      · <a href="{% url 'search' %}?q={{ analysis.queries.0|urlencode }}">See more</a>
+    </p>
+    {% if analysis.tags %}<p class="meta">Looking for: {{ analysis.tags|join:", " }}</p>{% endif %}
+
+    {% if references %}
+      <ul class="shot-grid reference-grid">
+        {% for photo in references %}
+          <li class="shot-card">
+            <img src="{{ photo.image_url }}" alt="{{ photo.alt_text }}" loading="lazy">
+            <span class="meta">
+              {% if photo.matched_tags %}<span class="tag-match">Matches: {{ photo.matched_tags|join:", " }}</span><br>{% endif %}
+              Photo by
+              {% if photo.photographer_url %}<a href="{{ photo.photographer_url }}" target="_blank" rel="noopener">{{ photo.photographer }}</a>{% else %}{{ photo.photographer }}{% endif %}
+              on <a href="{{ photo.page_url }}" target="_blank" rel="noopener">Pixabay</a>
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="meta">Reference photos aren't available right now.</p>
+    {% endif %}
+    <p class="meta">Analyzed {{ analyzed_at|date:"M j, Y, g:i a" }}{% if analysis_model %} · {{ analysis_model }}{% endif %}</p>
+  {% else %}
+    <p>No references yet. Press <strong>Find professional references</strong> and the AI will study your photo's subject, light, and mood to find similar professional shots.</p>
+  {% endif %}
+</section>
+
+<script>
+  // Analysis takes a few seconds: prevent double submits and show progress.
+  document.getElementById("analyze-form").addEventListener("submit", function () {
+    const button = document.getElementById("analyze-button");
+    button.disabled = true;
+    button.textContent = "Analyzing… (this can take up to 20 seconds)";
+  });
+</script>
 {% endblock %}

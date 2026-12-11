@@ -4,7 +4,7 @@
 
 {% block content %}
 <h1>Delete “{{ shot.title }}”?</h1>
-<p>This will permanently remove the photo and its coaching notes.</p>
+<p>This will permanently remove the photo and its AI analysis.</p>
 <form method="post" class="form-actions">
   {% csrf_token %}
   <a href="{{ shot.get_absolute_url }}" class="button">Cancel</a>

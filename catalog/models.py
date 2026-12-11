@@ -1,3 +1,5 @@
+import json
+
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -142,6 +144,26 @@ class Critique(models.Model):
 
     def __str__(self):
         return f"Critique of {self.shot} ({self.created_at:%b %d, %Y})"
+
+    def parsed(self):
+        """The AI analysis stored in `tips` as JSON, with every key present.
+
+        Returns {"description", "queries", "tags", "category", "orientation"}. Older or
+        hand-typed entries that aren't analysis JSON come back with empty search fields.
+        """
+        try:
+            data = json.loads(self.tips)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            data = {}
+        return {
+            "description": data.get("description", ""),
+            "queries": data.get("queries", []),
+            "tags": data.get("tags", []),
+            "category": data.get("category", ""),
+            "orientation": data.get("orientation", ""),
+        }
 
 
 class Board(models.Model):
