@@ -15,9 +15,7 @@
     <ul class="shot-grid">
       {% for photo in results.photos %}
         <li class="shot-card">
-          <a href="{{ photo.page_url }}" target="_blank" rel="noopener">
-            <img src="{{ photo.image_url }}" alt="{{ photo.alt_text }}" loading="lazy">
-          </a>
+          <img src="{{ photo.image_url }}" alt="{{ photo.alt_text }}" loading="lazy">
           <span class="meta">
             Photo by
             {% if photo.photographer_url %}<a href="{{ photo.photographer_url }}" target="_blank" rel="noopener">{{ photo.photographer }}</a>{% else %}{{ photo.photographer }}{% endif %}

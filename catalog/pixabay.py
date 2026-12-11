@@ -92,7 +92,10 @@ def simplify_photo(hit):
     """Keep only the fields ShotCoach uses (matches the Reference model's fields)."""
     user = hit.get("user", "")
     user_id = hit.get("user_id")
-    tags = hit.get("tags", "")
+    # Pixabay tags are long and repetitive ("japan, japan, street, ..."). Keep the
+    # first 3 unique ones so the alt text stays short (WAVE flags alt over ~100 chars).
+    unique_tags = list(dict.fromkeys(t.strip() for t in hit.get("tags", "").split(",") if t.strip()))
+    tags = ", ".join(unique_tags[:3])
     return {
         "source_id": hit["id"],
         "image_url": hit.get("webformatURL", ""),
