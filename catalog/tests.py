@@ -146,7 +146,7 @@ class SiteTests(TestCase):
     def test_custom_404(self):
         response = self.client.get("/no-such-page/")
         self.assertEqual(response.status_code, 404)
-        self.assertContains(response, "Out of frame.", status_code=404)
+        self.assertContains(response, "Nothing here", status_code=404)
         self.assertContains(response, "ShotCoach", status_code=404)
 
 
@@ -196,7 +196,7 @@ def fake_pixabay_response(photos=1, total=40):
                 "id": 100 + i,
                 "pageURL": f"https://pixabay.com/photos/neon-{100 + i}/",
                 "webformatURL": f"https://pixabay.com/get/{100 + i}_640.jpg",
-                "tags": "neon, portrait, night" if i == 0 else "",
+                "tags": "neon, portrait, neon, night, city, street" if i == 0 else "",
                 "user": "AnaLens",
                 "user_id": 42,
             }
@@ -223,6 +223,7 @@ class PixabayClientTests(TestCase):
         self.assertIn("image_type=photo", url)
         self.assertNotIn("test-key", " ".join(logs.output))  # key is never logged
         first, second = result["photos"]
+        # Alt text keeps only the first 3 unique tags, so it stays short
         self.assertEqual(first["alt_text"], "Neon, portrait, night (photo by AnaLens)")
         self.assertEqual(second["alt_text"], "Photo by AnaLens")  # fallback alt text
         self.assertEqual(first["photographer_url"], "https://pixabay.com/users/AnaLens-42/")
@@ -301,7 +302,8 @@ class SearchViewTests(TestCase):
         response = self.client.get(reverse("search"), {"q": "neon portrait", "page": "1"})
         self.assertContains(response, "https://pixabay.com/get/100_640.jpg")
         self.assertContains(response, "AnaLens")
-        self.assertContains(response, 'href="https://pixabay.com/photos/neon-100/"')
+        # Linked once (the "Pixabay" credit), not also around the image: avoids WAVE's redundant-link alert
+        self.assertContains(response, 'href="https://pixabay.com/photos/neon-100/"', count=1)
         self.assertContains(response, ">Pixabay</a>")
         self.assertContains(response, "Page 1 of 3")
         self.assertContains(response, "?q=neon%20portrait&amp;page=2")
