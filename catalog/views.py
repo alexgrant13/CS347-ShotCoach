@@ -1,3 +1,5 @@
+import logging
+
 from django.db.models import Q
 from django.shortcuts import render
 
@@ -5,9 +7,11 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views import generic
 from django.urls import reverse_lazy
 
-from .forms import SearchForm, ShotForm
-from .models import Board, Reference, Shot
+from .forms import ProfileForm, SearchForm, ShotForm
+from .models import Board, Profile, Reference, Shot
 from .pixabay import PhotoSearchError, search_photos
+
+logger = logging.getLogger(__name__)
 
 
 def index(request):
@@ -49,7 +53,9 @@ class ShotCreateView(LoginRequiredMixin, generic.CreateView):
 
     def form_valid(self, form):
         form.instance.owner = self.request.user
-        return super().form_valid(form)
+        response = super().form_valid(form)
+        logger.info("Shot %s %r created by %s", self.object.pk, self.object.title, self.request.user.username)
+        return response
 
 
 class ShotDetailView(LoginRequiredMixin, generic.DetailView):
@@ -89,6 +95,10 @@ class ShotUpdateView(LoginRequiredMixin, generic.UpdateView):
     def get_queryset(self):
         return Shot.objects.filter(owner=self.request.user)
 
+    def form_valid(self, form):
+        logger.info("Shot %s updated by %s (fields: %s)", self.object.pk, self.request.user.username, ", ".join(form.changed_data) or "none")
+        return super().form_valid(form)
+
 
 class ShotDeleteView(LoginRequiredMixin, generic.DeleteView):
     """Delete one of the user's shots after confirming."""
@@ -98,3 +108,40 @@ class ShotDeleteView(LoginRequiredMixin, generic.DeleteView):
 
     def get_queryset(self):
         return Shot.objects.filter(owner=self.request.user)
+
+    def form_valid(self, form):
+        logger.info("Shot %s %r deleted by %s", self.object.pk, self.object.title, self.request.user.username)
+        return super().form_valid(form)
+
+
+class ProfileMixin(LoginRequiredMixin):
+    """Always works on the logged-in user's own profile, creating it on first visit."""
+
+    model = Profile
+
+    def get_object(self, queryset=None):
+        profile, created = Profile.objects.get_or_create(user=self.request.user)
+        if created:
+            logger.info("Profile created for %s", self.request.user.username)
+        return profile
+
+
+class ProfileDetailView(ProfileMixin, generic.DetailView):
+    """Your profile: skill level, gear, and a few stats."""
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["num_shots"] = self.request.user.shots.count()
+        context["num_boards"] = self.request.user.boards.count()
+        return context
+
+
+class ProfileUpdateView(ProfileMixin, generic.UpdateView):
+    """Edit your skill level and gear."""
+
+    form_class = ProfileForm
+    success_url = reverse_lazy("profile")
+
+    def form_valid(self, form):
+        logger.info("Profile updated by %s (fields: %s)", self.request.user.username, ", ".join(form.changed_data) or "none")
+        return super().form_valid(form)

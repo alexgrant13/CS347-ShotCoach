@@ -176,12 +176,43 @@ a {
 }
 
 .form input[type="text"],
+.form select,
 .form textarea {
   width: 100%;
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--black);
   border-radius: 8px;
   font: inherit;
+}
+
+.form select {
+  background: var(--white);
+  color: var(--black);
+}
+
+/* Help text under form fields, e.g. "e.g. Sony a6400" */
+.form .helptext {
+  display: block;
+  font-size: 0.875rem;
+  opacity: 0.8;
+  margin-top: 0.25rem;
+}
+
+/* Profile page: label/value pairs */
+.profile-details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1.5rem;
+  margin: 1.5rem 0 2rem;
+}
+
+.profile-details dt {
+  font-weight: 600;
+}
+
+.profile-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .form-actions {
@@ -302,8 +333,25 @@ a {
   padding: 0;
 }
 
+/* Phones (I90): stack the nav, wrap its links, and tighten page padding */
 @media (max-width: 640px) {
   .shot-detail {
     grid-template-columns: 1fr;
+  }
+
+  .nav {
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+
+  .nav-links {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem 1.25rem;
+  }
+
+  .content {
+    padding: 2rem 1rem;
   }
 }

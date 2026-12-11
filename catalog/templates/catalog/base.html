@@ -17,6 +17,7 @@
           {% if user.is_authenticated %}
           <li><a href="{% url 'shot-list' %}">My Shots</a></li>
           <li><a href="{% url 'shot-create' %}">New Shot</a></li>
+          <li><a href="{% url 'profile' %}">Profile</a></li>
           {% endif %}
           {% if user.is_staff %}
           <li><a href="{% url 'admin:index' %}">Admin</a></li>

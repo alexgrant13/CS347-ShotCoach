@@ -5,7 +5,7 @@ from django import forms
 from django.core.files.uploadedfile import InMemoryUploadedFile, UploadedFile
 from PIL import Image, ImageOps
 
-from .models import Shot
+from .models import Profile, Shot
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".heif"}
@@ -76,3 +76,11 @@ class SearchForm(forms.Form):
             attrs={"type": "search", "placeholder": "Moody portrait at night, neon lights"}
         ),
     )
+
+
+class ProfileForm(forms.ModelForm):
+    """Edit your gear and skill level (used to tailor coaching tips)."""
+
+    class Meta:
+        model = Profile
+        fields = ["skill_level", "camera", "lenses", "favorite_styles"]

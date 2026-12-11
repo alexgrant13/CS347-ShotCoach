@@ -13,7 +13,7 @@ from django.urls import reverse
 from PIL import Image
 
 from . import pixabay
-from .models import Shot
+from .models import Profile, Shot
 
 # Uploaded test photos go to a throwaway folder, never the real media/.
 TEMP_MEDIA = tempfile.mkdtemp()
@@ -320,3 +320,93 @@ class SearchViewTests(TestCase):
             response = self.client.get(reverse("search"), {"q": "neon"})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Photo search is unavailable")
+
+
+# ---------- I30 profiles, I180 logging, I120 middleware ----------
+
+class ProfileTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("frank", password="test-pass-123")
+        self.client.force_login(self.user)
+
+    def test_profile_requires_login(self):
+        self.client.logout()
+        for url in [reverse("profile"), reverse("profile-update")]:
+            self.assertRedirects(self.client.get(url), f"{reverse('login')}?next={url}")
+
+    def test_profile_created_on_first_visit(self):
+        self.assertFalse(Profile.objects.filter(user=self.user).exists())
+        response = self.client.get(reverse("profile"))
+        self.assertContains(response, "frank")
+        self.assertContains(response, "Beginner")
+        self.assertContains(response, "Not set yet")
+        self.assertTrue(Profile.objects.filter(user=self.user).exists())
+
+    def test_edit_profile(self):
+        response = self.client.post(reverse("profile-update"), {
+            "skill_level": "intermediate", "camera": "Sony a6400", "lenses": "35mm f/1.8", "favorite_styles": "Street",
+        })
+        self.assertRedirects(response, reverse("profile"))
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.camera, "Sony a6400")
+        response = self.client.get(reverse("profile"))
+        self.assertContains(response, "Intermediate")
+        self.assertContains(response, "Sony a6400")
+
+    def test_invalid_skill_level_rejected(self):
+        response = self.client.post(reverse("profile-update"), {"skill_level": "wizard"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Select a valid choice")
+
+    def test_users_only_see_their_own_profile(self):
+        other = User.objects.create_user("gina", password="test-pass-123")
+        Profile.objects.create(user=other, camera="Secret Cam")
+        self.assertNotContains(self.client.get(reverse("profile")), "Secret Cam")
+
+    def test_nav_has_profile_link(self):
+        self.assertContains(self.client.get(reverse("index")), 'href="/profile/"')
+
+
+@override_settings(MEDIA_ROOT=TEMP_MEDIA)
+class LoggingTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("hana", password="test-pass-123")
+
+    def test_shot_create_edit_delete_logged(self):
+        self.client.force_login(self.user)
+        with self.assertLogs("catalog.views", "INFO") as logs:
+            self.client.post(reverse("shot-create"), {"title": "Pier", "image": make_image()})
+            shot = Shot.objects.get()
+            self.client.post(reverse("shot-update", args=[shot.pk]), {"title": "Pier at dusk"})
+            self.client.post(reverse("shot-delete", args=[shot.pk]))
+        output = "\n".join(logs.output)
+        self.assertIn(f"Shot {shot.pk} 'Pier' created by hana", output)
+        self.assertIn(f"Shot {shot.pk} updated by hana (fields: title)", output)
+        self.assertIn(f"Shot {shot.pk} 'Pier at dusk' deleted by hana", output)
+
+    def test_profile_update_logged(self):
+        self.client.force_login(self.user)
+        with self.assertLogs("catalog.views", "INFO") as logs:
+            self.client.post(reverse("profile-update"), {"skill_level": "advanced"})
+        self.assertIn("Profile updated by hana (fields: skill_level)", "\n".join(logs.output))
+
+    def test_login_logout_and_failed_login_logged(self):
+        with self.assertLogs("catalog.auth", "INFO") as logs:
+            self.client.post(reverse("login"), {"username": "hana", "password": "wrong-password"})
+            self.client.post(reverse("login"), {"username": "hana", "password": "test-pass-123"})
+            self.client.post(reverse("logout"))
+        output = "\n".join(logs.output)
+        self.assertIn("Failed login for username 'hana'", output)
+        self.assertIn("Login: hana", output)
+        self.assertIn("Logout: hana", output)
+        self.assertNotIn("wrong-password", output)  # passwords are never logged
+
+    def test_request_timing_middleware(self):
+        self.client.force_login(self.user)
+        with self.assertLogs("catalog.requests", "INFO") as logs:
+            self.client.get(reverse("shot-list"), {"q": "pier"})
+        self.assertRegex(logs.output[0], r"GET /shots/\?q=pier 200 \d+ms user=hana")
+
+    def test_middleware_skips_static_and_media(self):
+        with self.assertNoLogs("catalog.requests", "INFO"):
+            self.client.get("/media/does-not-exist.jpg")

@@ -1,0 +1,28 @@
+{% extends "catalog/base.html" %}
+
+{% block title %}Your profile · ShotCoach{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>{{ user.username }}</h1>
+  <a href="{% url 'profile-update' %}" class="button button-primary">Edit profile</a>
+</div>
+
+<dl class="profile-details">
+  <dt>Skill level</dt>
+  <dd>{{ profile.get_skill_level_display }}</dd>
+  <dt>Camera</dt>
+  <dd>{{ profile.camera|default:"Not set yet" }}</dd>
+  <dt>Lenses</dt>
+  <dd>{{ profile.lenses|default:"Not set yet" }}</dd>
+  <dt>Favorite styles</dt>
+  <dd>{{ profile.favorite_styles|default:"Not set yet" }}</dd>
+</dl>
+
+<section class="stats" aria-label="Your activity">
+  <div class="stat"><span class="stat-number">{{ num_shots }}</span> Shot{{ num_shots|pluralize }}</div>
+  <div class="stat"><span class="stat-number">{{ num_boards }}</span> Board{{ num_boards|pluralize }}</div>
+</section>
+
+<p class="meta">Your skill level and gear help ShotCoach tailor its tips to what you can actually shoot with.</p>
+{% endblock %}
