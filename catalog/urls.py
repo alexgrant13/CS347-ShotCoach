@@ -18,4 +18,6 @@ urlpatterns = [
     path('shots/<int:pk>/', views.ShotDetailView.as_view(), name='shot-detail'),
     path('shots/<int:pk>/edit/', views.ShotUpdateView.as_view(), name='shot-update'),
     path('shots/<int:pk>/delete/', views.ShotDeleteView.as_view(), name='shot-delete'),
+    path('profile/', views.ProfileDetailView.as_view(), name='profile'),
+    path('profile/edit/', views.ProfileUpdateView.as_view(), name='profile-update'),
 ]
